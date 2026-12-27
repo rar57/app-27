@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141413" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-title" content="Entrenos">
+  <title>Entrenos 2027</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main id="app" tabindex="-1"><p class="empty">Carregant…</p></main>
+  <nav id="tabs" aria-label="Seccions" hidden>
+    <button data-tab="avui">Avui</button>
+    <button data-tab="pla">Pla</button>
+    <button data-tab="evolucio">Evolució</button>
+    <button data-tab="curses">Curses</button>
+  </nav>
+  <dialog id="dlg" aria-labelledby="dlg-title"></dialog>
+  <p id="toast" role="status"></p>
+  <script src="config.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
