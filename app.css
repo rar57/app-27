@@ -55,6 +55,10 @@ progress::-moz-progress-bar { background: var(--track); }
 .goal { font-weight: 600; }
 .desc { white-space: pre-line; }
 .real { font-size: 15px; color: var(--soft); }
+.route { display: grid; gap: 8px; margin-top: 6px; }
+.route svg { background: var(--page); border-radius: 10px; }
+.route polyline { fill: none; stroke: var(--track); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.route circle { fill: var(--ink); stroke: var(--card); stroke-width: 2; }
 .next { border-top: 1px solid var(--line); padding-top: 12px; }
 
 .weeknav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

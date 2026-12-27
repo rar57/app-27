@@ -69,6 +69,7 @@ function workout(p) {
     <h3>${esc(p.title)}</h3>
     ${goal ? `<p class="goal">${goal}</p>` : ""}
     ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
+    ${route(p)}
     ${real ? `<p class="real">Real: ${real}</p>` : ""}
     ${p.rpe || p.feedback ? `<p class="real">${[p.rpe && `Esforç ${p.rpe}/10`, p.feedback && esc(p.feedback)].filter(Boolean).join(" · ")}</p>` : ""}
     <div class="actions">
@@ -77,6 +78,34 @@ function workout(p) {
     </div>
   </article>`;
 }
+
+// Ruta proposada: details.route = { name, km, up, points: [[lat, lon, altitud], …] }
+const routeOf = (p) => (p.details?.route?.points?.length > 1 ? p.details.route : null);
+function route(p) {
+  const r = routeOf(p);
+  if (!r) return "";
+  const pts = r.points.map((q) => q.map(Number)), W = 340, H = 190, M = 12;
+  const kx = Math.cos((pts[0][0] * Math.PI) / 180), xs = pts.map((q) => q[1] * kx), ys = pts.map((q) => -q[0]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0, h = Math.max(...ys) - y0;
+  const k = Math.min((W - 2 * M) / w, (H - 2 * M) / h), ox = (W - w * k) / 2, oy = (H - h * k) / 2;
+  const xy = pts.map((_, i) => [(ox + (xs[i] - x0) * k).toFixed(1), (oy + (ys[i] - y0) * k).toFixed(1)]);
+  return `<div class="route"><p class="goal">Ruta: ${num(r.km)} km · ${num(r.up, 0)} m+</p>
+    <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Dibuix de la ruta ${esc(r.name)}"><polyline points="${xy.map((q) => q.join()).join(" ")}"/><circle cx="${xy[0][0]}" cy="${xy[0][1]}" r="6"/></svg>
+    <div class="actions">${canShare(r) ? `<button data-do="share-route" data-id="${esc(p.id)}">Compartir ruta</button>` : ""}<button data-do="save-route" data-id="${esc(p.id)}">Baixar GPX</button></div></div>`;
+}
+function gpxFile(r) {
+  const pts = r.points.map(([lat, lon, ele]) => `<trkpt lat="${Number(lat)}" lon="${Number(lon)}"><ele>${Number(ele)}</ele></trkpt>`).join("\n");
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Entrenos 2027" xmlns="http://www.topografix.com/GPX/1/1">
+<metadata><copyright author="OpenStreetMap contributors"/></metadata>
+<trk><name>${esc(r.name)}</name><trkseg>
+${pts}
+</trkseg></trk>
+</gpx>`;
+  const file = r.name.normalize("NFD").replace(/[^\w ]/g, "").trim().replace(/\s+/g, "-").toLowerCase() || "ruta";
+  return new File([xml], `${file}.gpx`, { type: "application/gpx+xml" });
+}
+const canShare = (r) => !!navigator.canShare?.({ files: [gpxFile(r)] });
 
 function activity(a) {
   const bits = [a.distance_m > 0 && `${num(a.distance_m / 1000)} km`, time(a.duration_s), isRun(a) && a.avg_speed_ms > 0 && pace(a.avg_speed_ms), a.avg_hr && `${a.avg_hr} ppm`].filter(Boolean);
@@ -329,6 +358,16 @@ function pick({ chart, i }) {
   app.querySelector(`[data-fig="${chart}"]`).innerHTML = figures[chart]();
 }
 const actions = {
+  "share-route": async (d) => {
+    const file = gpxFile(routeOf(db.plan.find((p) => p.id === d.id)));
+    try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== "AbortError") toast("No s'ha pogut compartir. Prova «Baixar GPX»."); }
+  },
+  "save-route": (d) => {
+    const file = gpxFile(routeOf(db.plan.find((p) => p.id === d.id)));
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file), download: file.name });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  },
   week: (d) => { week = d.n === "0" ? monday(today()) : addDays(week, Number(d.n)); render(); },
   pick: (d) => { pick(d); app.querySelector(`[data-fig="${d.chart}"] .on`).focus({ preventScroll: true }); },
   log: (d) => logForm(db.plan.find((p) => p.id === d.id)),
