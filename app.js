@@ -5,10 +5,14 @@ const store = cfg.supabaseUrl && cfg.supabaseKey ? new Remote(cfg.supabaseUrl, c
 const $ = (s) => document.querySelector(s);
 const app = $("#app"), tabs = $("#tabs"), dlg = $("#dlg");
 const SPORTS = { run: "Córrer", strength: "Força", mobility: "Mobilitat", cross: "Altres", rest: "Descans" };
+const HRV = { BALANCED: "Equilibrada", UNBALANCED: "Desequilibrada", LOW: "Baixa", POOR: "Molt baixa" };
 const STATUS = { planned: "Pendent", done: "Fet", skipped: "Saltat", modified: "Fet amb canvis" };
 
-let db = { acts: [], plan: [], races: [], syncedAt: null };
-let tab = "avui", week = monday(today()), picked = 11;
+const EMPTY = { acts: [], plan: [], races: [], wellness: [], syncedAt: null };
+const WEEKS = 12, NIGHTS = 14, HRV_DAYS = 28;
+let db = EMPTY;
+let tab = "avui", week = monday(today());
+const picked = { km: WEEKS - 1, sleep: NIGHTS - 1, hrv: HRV_DAYS - 1 };
 
 // ---------------------------------------------------------------- Format
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -37,6 +41,15 @@ function weekStats(start) {
   const runs = between(start, addDays(start, 6)).filter(isRun);
   return { start, n: runs.length, km: sum(runs, "distance_m") / 1000, s: sum(runs, "duration_s"), up: sum(runs, "elevation_gain_m") };
 }
+
+// Els últims n dies del calendari, amb forats on Garmin no té dades.
+const lastDays = (n) => Array.from({ length: n }, (_, i) => {
+  const day = addDays(today(), i - n + 1);
+  return db.wellness.find((w) => w.day === day) ?? { day };
+});
+const latest = (k) => db.wellness.findLast((w) => w[k] != null);
+const mean = (list, k) => { const v = list.map((x) => x[k]).filter((x) => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+const when = (d) => (d === today() ? "avui" : d === addDays(today(), -1) ? "ahir" : shortDay(d));
 
 // Activitat de Garmin que correspon a un entreno (la més llarga del dia, del mateix esport i sense assignar).
 function matchActivity(p) {
@@ -92,6 +105,7 @@ const views = {
         ${goal ? `<progress max="${goal}" value="${Math.min(stats.km, goal)}" aria-label="Quilòmetres de la setmana"></progress>` : ""}
         <p class="muted">${stats.n} ${stats.n === 1 ? "sortida" : "sortides"} · ${time(stats.s)} · ${num(stats.up, 0)} m+</p>
       </section>
+      ${bodySummary()}
       ${footer()}`;
   },
 
@@ -108,16 +122,26 @@ const views = {
   },
 
   evolucio() {
-    const t = today(), weeks = Array.from({ length: 12 }, (_, i) => weekStats(addDays(monday(t), (i - 11) * 7)));
+    const t = today(), weeks = lastWeeks();
     const l7 = sum(between(addDays(t, -6), t), "training_load"), l28 = sum(between(addDays(t, -27), t), "training_load") / 4;
     return `<header><h1>Evolució</h1><p>Últimes 12 setmanes corrent</p></header>
-      <section>${chart(weeks)}
+      <section>${figure("km")}
         <details><summary>Veure-ho en taula</summary><div class="scroll"><table><thead><tr><th>Setmana</th><th>km</th><th>Temps</th><th>m+</th></tr></thead>
         <tbody>${[...weeks].reverse().map((w) => `<tr><td>${shortDay(w.start)}</td><td>${num(w.km)}</td><td>${time(w.s)}</td><td>${num(w.up, 0)}</td></tr>`).join("")}</tbody></table></div></details>
       </section>
       ${l28 ? `<section><h2>Càrrega d'entrenament</h2><p class="big">${num(l7, 0)} <span>últims 7 dies</span></p>
         <p class="muted">La teva mitjana setmanal de les últimes 4 setmanes és ${num(l28, 0)}. Compta totes les activitats, segons Garmin.</p></section>` : ""}
       <section><h2>Últimes activitats</h2>${db.acts.length ? `<ul class="acts">${db.acts.slice(0, 12).map(activity).join("")}</ul>` : `<p class="empty">Encara no han arribat activitats de Garmin.</p>`}</section>
+      ${footer()}`;
+  },
+
+  descans() {
+    const s = latest("sleep"), h = latest("hrv"), r = latest("rhr"), r28 = mean(lastDays(28), "rhr");
+    return `<header><h1>Descans</h1><p>Son, VFC i pulsacions en repòs</p></header>
+      <section><h2>Son</h2>${s ? figure("sleep") : `<p class="empty">Garmin encara no ha enviat dades de son.</p>`}</section>
+      <section><h2>VFC (variabilitat cardíaca)</h2>${h ? figure("hrv") : `<p class="empty">Garmin encara no ha enviat dades de VFC.</p>`}</section>
+      ${r ? `<section><h2>Pulsacions en repòs</h2><p class="big">${r.rhr} <span>ppm, ${when(r.day)}</span></p>
+        <p class="muted">La teva mitjana dels últims 28 dies és ${num(r28, 0)}.</p></section>` : ""}
       ${footer()}`;
   },
 
@@ -140,22 +164,76 @@ function footer() {
   return `<p class="foot">${s ? `Garmin sincronitzat: ${s}` : "Garmin encara no s'ha sincronitzat."} <button data-do="logout">Sortir</button></p>`;
 }
 
-function chart(weeks) {
-  const W = 340, H = 180, L = 26, B = 20, T = 8, w = weeks[picked];
-  const top = Math.max(10, Math.ceil(Math.max(...weeks.map((x) => x.km)) / 10) * 10);
-  const y = (v) => T + (H - T - B) * (1 - v / top), step = (W - L) / 12, bw = step - 8;
+function bodySummary() {
+  const s = latest("sleep"), h = latest("hrv"), r = latest("rhr");
+  if (!s && !h && !r) return "";
+  return `<section><h2>Com has descansat</h2><dl class="facts">
+    ${s ? `<div><dt>Son</dt><dd>${time(s.sleep)}</dd><dd>${s.score != null ? `${s.score} de 100, ` : ""}${when(s.day)}</dd></div>` : ""}
+    ${h ? `<div><dt>VFC</dt><dd>${h.hrv} ms</dd><dd>${HRV[h.status] ? `${HRV[h.status]}, ` : ""}${when(h.day)}</dd></div>` : ""}
+    ${r ? `<div><dt>Repòs</dt><dd>${r.rhr} ppm</dd><dd>${when(r.day)}</dd></div>` : ""}</dl></section>`;
+}
+
+// ---------------------------------------------------------------- Gràfics
+const lastWeeks = () => Array.from({ length: WEEKS }, (_, i) => weekStats(addDays(monday(today()), (i - WEEKS + 1) * 7)));
+const figure = (id) => `<div class="figure" data-fig="${id}">${figures[id]()}</div>`;
+
+const figures = {
+  km() {
+    const weeks = lastWeeks(), w = weeks[picked.km];
+    return `<p class="big">${num(w.km)} <span>km</span></p>
+      <p class="muted" aria-live="polite">Setmana del ${shortDay(w.start)}${picked.km === WEEKS - 1 ? " (en curs)" : ""} · ${time(w.s)} · ${num(w.up, 0)} m+</p>
+      ${bars("km", "Quilòmetres per setmana", weeks.map((x) => ({ v: x.km, day: x.start, label: `Setmana del ${shortDay(x.start)}: ${num(x.km)} km` })), 10, 4)}`;
+  },
+  sleep() {
+    const nights = lastDays(NIGHTS), n = nights[picked.sleep], avg = mean(nights, "sleep");
+    const phases = [["Profund", n.deep], ["REM", n.rem], ["Lleuger", n.light], ["Despert", n.awake]].filter(([, v]) => v != null);
+    return `<p class="big">${n.sleep ? time(n.sleep) : "Sense dades"} ${n.score != null ? `<span>puntuació ${n.score} de 100</span>` : ""}</p>
+      <p class="muted" aria-live="polite">Nit que acaba ${n.day === today() ? "avui" : `el ${longDay(n.day)}`}. Mitjana de 14 nits: ${time(avg ?? 0)}.</p>
+      ${phases.length ? `<dl class="facts">${phases.map(([k, v]) => `<div><dt>${k}</dt><dd>${time(v)}</dd></div>`).join("")}</dl>` : ""}
+      ${bars("sleep", "Hores de son per nit", nights.map((x) => ({ v: (x.sleep ?? 0) / 3600, day: x.day, label: `${longDay(x.day)}: ${x.sleep ? time(x.sleep) : "sense dades"}` })), 2, 5)}`;
+  },
+  hrv() {
+    const days = lastDays(HRV_DAYS), d = days[picked.hrv], base = d.low != null ? d : latest("low");
+    return `<p class="big">${d.hrv != null ? `${d.hrv} <span>ms${HRV[d.status] ? `, ${HRV[d.status].toLowerCase()}` : ""}</span>` : "Sense dades"}</p>
+      <p class="muted" aria-live="polite">Nit que acaba ${d.day === today() ? "avui" : `el ${longDay(d.day)}`}.${d.hrv7 != null ? ` Mitjana de 7 dies: ${d.hrv7}.` : ""}${base ? ` El teu rang normal: ${base.low}–${base.high}.` : ""}</p>
+      ${hrvChart(days)}
+      <ul class="legend"><li class="k-line">Mitjana de 7 dies</li><li class="k-dot">Cada nit</li><li class="k-band">Rang normal</li></ul>`;
+  },
+};
+
+const axis = (ticks, y, L, W) => ticks.map((v, i) => `<line class="${i ? "grid" : "base"}" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("");
+const hit = (id, i, x, w, h, label, inner = "") => `<g class="hit ${i === picked[id] ? "on" : ""}" data-do="pick" data-chart="${id}" data-i="${i}" tabindex="0" role="button" aria-pressed="${i === picked[id]}" aria-label="${label}"><rect x="${x}" y="0" width="${w}" height="${h}"/>${inner}</g>`;
+const dayLabel = (day, x, step, H, last) => `<text x="${last ? x + step : x + step / 2}" y="${H - 4}" text-anchor="${last ? "end" : "middle"}">${shortDay(day)}</text>`;
+
+function hrvChart(days) {
+  const W = 340, H = 180, L = 26, B = 20, T = 8, n = days.length, step = (W - L) / n;
+  const all = days.flatMap((d) => [d.hrv, d.hrv7, d.low, d.high]).filter((v) => v != null);
+  const lo = Math.floor((Math.min(...all) - 2) / 10) * 10, hi = Math.ceil((Math.max(...all) + 2) / 10) * 10;
+  const y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo)), x = (i) => L + (i + 0.5) * step;
+  // La línia es talla on falten dades.
+  const line = days.map((d, i) => (d.hrv7 == null ? "" : `${days[i - 1]?.hrv7 == null ? "M" : "L"}${x(i)},${y(d.hrv7)}`)).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="VFC de les últimes 4 setmanes">
+    ${days.map((d, i) => (d.low == null ? "" : `<rect class="band" x="${L + i * step}" y="${y(d.high)}" width="${step + 0.3}" height="${y(d.low) - y(d.high)}"/>`)).join("")}
+    ${axis([lo, (lo + hi) / 2, hi], y, L, W)}
+    <path class="line" d="${line}"/>
+    ${days.map((d, i) => hit("hrv", i, L + i * step, step, H - B, `${longDay(d.day)}: ${d.hrv != null ? `${d.hrv} ms` : "sense dades"}`, d.hrv == null ? "" : `<circle cx="${x(i)}" cy="${y(d.hrv)}" r="${i === picked.hrv ? 5 : 3}"/>`)).join("")}
+    ${days.map((d, i) => (i % 9 === 0 ? dayLabel(d.day, L + i * step - (i ? 0 : -step * 1.5), step, H, i === n - 1) : "")).join("")}
+  </svg>`;
+}
+
+function bars(id, title, items, unit, every) {
+  const W = 340, H = 180, L = 26, B = 20, T = 8, n = items.length;
+  const top = Math.max(unit, Math.ceil(Math.max(...items.map((x) => x.v)) / unit) * unit);
+  const y = (v) => T + (H - T - B) * (1 - v / top), step = (W - L) / n, bw = step - 8;
   const bar = (x, v) => {
     const h = y(0) - y(v), r = Math.min(4, h);
     return `M${x},${y(0)}v${-(h - r)}q0,${-r} ${r},${-r}h${bw - 2 * r}q${r},0 ${r},${r}v${h - r}z`;
   };
-  return `<p class="big">${num(w.km)} <span>km</span></p>
-    <p class="muted" aria-live="polite">Setmana del ${shortDay(w.start)}${picked === 11 ? " (en curs)" : ""} · ${time(w.s)} · ${num(w.up, 0)} m+</p>
-    <svg viewBox="0 0 ${W} ${H}" role="group" aria-label="Quilòmetres per setmana">
-      ${[0, top / 2, top].map((v) => `<line class="${v ? "grid" : "base"}" x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("")}
-      ${weeks.map((x, i) => `<g class="bar ${i === picked ? "on" : ""}" data-do="pick" data-i="${i}" tabindex="0" role="button" aria-pressed="${i === picked}" aria-label="Setmana del ${shortDay(x.start)}: ${num(x.km)} km">
-        <rect x="${L + i * step}" y="0" width="${step}" height="${H - B}"/>${x.km > 0 ? `<path d="${bar(L + i * step + 4, x.km)}"/>` : ""}
-        ${i % 4 === 3 ? `<text x="${L + (i + 0.5) * step}" y="${H - 4}" text-anchor="${i === 11 ? "end" : "middle"}" ${i === 11 ? `dx="${step / 2}"` : ""}>${shortDay(x.start)}</text>` : ""}</g>`).join("")}
-    </svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="${title}">
+    ${axis([0, top / 2, top], y, L, W)}
+    ${items.map((x, i) => hit(id, i, L + i * step, step, H - B, x.label, x.v > 0 ? `<path d="${bar(L + i * step + 4, x.v)}"/>` : "")).join("")}
+    ${items.map((x, i) => ((n - 1 - i) % every === 0 ? dayLabel(x.day, L + i * step, step, H, i === n - 1) : "")).join("")}
+  </svg>`;
 }
 
 function render() {
@@ -245,15 +323,20 @@ function raceForm(r) {
 }
 
 // ---------------------------------------------------------------- Accions
+// Només es torna a pintar el gràfic tocat, no tota la pantalla.
+function pick({ chart, i }) {
+  picked[chart] = Number(i);
+  app.querySelector(`[data-fig="${chart}"]`).innerHTML = figures[chart]();
+}
 const actions = {
   week: (d) => { week = d.n === "0" ? monday(today()) : addDays(week, Number(d.n)); render(); },
-  pick: (d) => { picked = Number(d.i); render(); app.querySelector(".bar.on").focus({ preventScroll: true }); },
+  pick: (d) => { pick(d); app.querySelector(`[data-fig="${d.chart}"] .on`).focus({ preventScroll: true }); },
   log: (d) => logForm(db.plan.find((p) => p.id === d.id)),
   "edit-workout": (d) => workoutForm(db.plan.find((p) => p.id === d.id)),
   "new-workout": (d) => workoutForm({ day: d.day, sport: "run" }),
   "edit-race": (d) => raceForm(db.races.find((r) => r.id === d.id)),
   "new-race": () => raceForm({ priority: "B" }),
-  logout: () => { store.logout(); db = { acts: [], plan: [], races: [], syncedAt: null }; render(); },
+  logout: () => { store.logout(); db = EMPTY; render(); },
   retry: () => start(),
 };
 app.addEventListener("click", (e) => {
@@ -261,12 +344,12 @@ app.addEventListener("click", (e) => {
   if (el) actions[el.dataset.do](el.dataset);
 });
 app.addEventListener("keydown", (e) => {
-  const el = e.target.closest(".bar");
+  const el = e.target.closest(".hit");
   if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); actions.pick(el.dataset); }
 });
 app.addEventListener("pointerover", (e) => {
-  const el = e.pointerType === "mouse" && e.target.closest(".bar");
-  if (el && Number(el.dataset.i) !== picked) { picked = Number(el.dataset.i); render(); }
+  const el = e.pointerType === "mouse" && e.target.closest(".hit");
+  if (el && Number(el.dataset.i) !== picked[el.dataset.chart]) pick(el.dataset);
 });
 app.addEventListener("submit", async (e) => {
   e.preventDefault();

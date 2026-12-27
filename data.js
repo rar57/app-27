@@ -9,6 +9,25 @@ export const daysBetween = (a, b) => Math.round((parse(b) - parse(a)) / 864e5);
 export const today = () => iso(new Date());
 
 const HISTORY_DAYS = 120;
+const WELLNESS_DAYS = 45;
+
+// Garmin ho envia en tres registres per dia; aquí queden junts en un de sol.
+const WELLNESS_COLS = [
+  "day",
+  "sleep:data->sleepTimeSeconds", "deep:data->deepSleepSeconds", "rem:data->remSleepSeconds",
+  "light:data->lightSleepSeconds", "awake:data->awakeSleepSeconds", "score:data->sleepScores->overall->value",
+  "hrv:data->lastNightAvg", "hrv7:data->weeklyAvg", "low:data->baseline->balancedLow",
+  "high:data->baseline->balancedUpper", "status:data->>status", "rhr:data->heartRate->restingValue",
+].join(",");
+function byDay(rows) {
+  const days = new Map();
+  for (const { day, ...r } of rows) {
+    const d = days.get(day) ?? { day };
+    for (const [k, v] of Object.entries(r)) if (v !== null) d[k] = v;
+    days.set(day, d);
+  }
+  return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
 
 // ---------------------------------------------------------------- Supabase
 export class AuthError extends Error {}
@@ -67,13 +86,14 @@ export class Remote {
   async load() {
     const from = addDays(today(), -HISTORY_DAYS);
     const cols = "id,start_local,name,type,distance_m,duration_s,elevation_gain_m,avg_hr,avg_speed_ms,training_load";
-    const [acts, plan, races, sync] = await Promise.all([
+    const [acts, plan, races, sync, wellness] = await Promise.all([
       this.#rest(`activities?select=${cols}&start_local=gte.${from}&order=start_local.desc`),
       this.#rest(`planned_workouts?day=gte.${from}&order=day.asc,created_at.asc`),
       this.#rest("races?order=race_date.asc"),
       this.#rest("sync_state?key=eq.last_sync_at&select=value"),
+      this.#rest(`wellness_daily?select=${WELLNESS_COLS}&kind=in.(sleep,hrv,daily_summary)&day=gte.${addDays(today(), -WELLNESS_DAYS)}`),
     ]);
-    return { acts, plan, races, syncedAt: sync[0]?.value ?? null };
+    return { acts, plan, races, wellness: byDay(wellness), syncedAt: sync[0]?.value ?? null };
   }
   async save(table, row) {
     const { id, ...body } = row;
@@ -96,7 +116,7 @@ export class Demo {
     // Es regeneren cada dia perquè l'exemple sempre sigui "d'aquesta setmana".
     const saved = JSON.parse(localStorage.getItem("entrenos.demo") || "null");
     this.db = saved?.day === today() ? saved : { day: today(), ...sample() };
-    return { acts: this.db.acts, plan: this.db.planned_workouts, races: this.db.races, syncedAt: null };
+    return { acts: this.db.acts, plan: this.db.planned_workouts, races: this.db.races, wellness: sampleWellness(), syncedAt: null };
   }
   #persist() { localStorage.setItem("entrenos.demo", JSON.stringify(this.db)); }
   async save(table, row) {
@@ -111,6 +131,17 @@ export class Demo {
     this.db[table] = this.db[table].filter((x) => x.id !== id);
     this.#persist();
   }
+}
+
+function sampleWellness() {
+  return Array.from({ length: 30 }, (_, i) => {
+    const wave = Math.round(Math.sin(i / 2.3) * 6), sleep = 26400 + Math.round(Math.sin(i * 1.7) * 3000);
+    return {
+      day: addDays(today(), i - 29), sleep, deep: Math.round(sleep * 0.18), rem: Math.round(sleep * 0.22),
+      light: Math.round(sleep * 0.6), awake: 1200, score: 74 + wave, hrv: 64 + wave, hrv7: 64 + Math.round(wave / 3),
+      low: 58, high: 74, status: "BALANCED", rhr: 50 - Math.round(wave / 3),
+    };
+  });
 }
 
 function sample() {
