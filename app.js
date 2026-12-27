@@ -1,4 +1,4 @@
-import { AuthError, Demo, Remote, addDays, daysBetween, iso, monday, parse, today } from "./data.js";
+import { AuthError, Demo, Remote, SyncError, addDays, daysBetween, iso, monday, parse, today } from "./data.js";
 
 const cfg = window.ENTRENOS_CONFIG || {};
 const store = cfg.supabaseUrl && cfg.supabaseKey ? new Remote(cfg.supabaseUrl, cfg.supabaseKey) : new Demo();
@@ -14,6 +14,8 @@ let db = EMPTY;
 let tab = "avui";
 // Pantalla Pla: cursor = dia que marca la setmana o el mes que es veu; open = dia desplegat.
 let mode = localStorage.getItem("entrenos.mode") === "mes" ? "mes" : "setmana", cursor = today(), open = today(), lastDay = today();
+// Sincronització a mà: busy mentre corre; note = com ha acabat l'última.
+const sync = { busy: false, note: "" };
 const picked = { km: WEEKS - 1, sleep: NIGHTS - 1, hrv: HRV_DAYS - 1 };
 
 // ---------------------------------------------------------------- Format
@@ -176,6 +178,7 @@ const views = {
     const list = db.plan.filter((p) => p.day === t);
     const upcoming = db.plan.find((p) => p.day > t && p.status === "planned" && p.sport !== "rest");
     return `<header><h1>Avui</h1><p>${longDay(t)}</p></header>
+      ${syncBar()}
       ${next ? `<section class="race-hero"><p>${esc(next.name)}</p><strong>${countdown(daysBetween(t, next.race_date))}</strong>
         <p>${[longDay(next.race_date), next.distance_km && `${num(next.distance_km)} km`, next.elevation_m && `${num(next.elevation_m, 0)} m+`].filter(Boolean).join(" · ")}</p>
         ${next.goal ? `<p class="aim">Objectiu: ${esc(next.goal)}</p>` : ""}</section>`
@@ -245,10 +248,16 @@ const views = {
   },
 };
 
+const syncedAt = () => {
+  const s = db.syncedAt && new Date(db.syncedAt).toLocaleString("ca-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return s ? `Garmin: ${s}` : "Garmin encara no s'ha sincronitzat.";
+};
+const syncBar = () => (store.demo ? "" : `<div id="sync"><p role="status">${sync.busy ? "Sincronitzant amb Garmin… Pot trigar un parell de minuts." : `${syncedAt()}${sync.note ? `<strong>${esc(sync.note)}</strong>` : ""}`}</p>
+  <button data-do="sync" ${sync.busy ? "disabled" : ""}>${sync.busy ? "Un moment…" : "Sincronitza ara"}</button></div>`);
+
 function footer() {
   if (store.demo) return "";
-  const s = db.syncedAt && new Date(db.syncedAt).toLocaleString("ca-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  return `<p class="foot">${s ? `Garmin sincronitzat: ${s}` : "Garmin encara no s'ha sincronitzat."} <button data-do="logout">Sortir</button></p>`;
+  return `<p class="foot">${tab === "avui" ? "" : syncedAt()} <button data-do="logout">Sortir</button></p>`;
 }
 
 function bodySummary() {
@@ -415,7 +424,38 @@ function pick({ chart, i }) {
   picked[chart] = Number(i);
   app.querySelector(`[data-fig="${chart}"]`).innerHTML = figures[chart]();
 }
+function paintSync() {
+  const el = $("#sync");
+  if (el) el.outerHTML = syncBar();
+}
+async function runSync() {
+  if (sync.busy) return;
+  sync.busy = true;
+  paintSync();
+  const known = new Set(db.acts.map((a) => a.id)), limit = Date.now() + 10 * 60000;
+  try {
+    const { after } = await store.sync({ action: "start" });
+    let state = "running";
+    while (state === "running" && Date.now() < limit) {
+      await new Promise((ok) => setTimeout(ok, 5000));
+      // Un tall de connexió (o el mòbil bloquejat) no atura l'espera.
+      try { ({ state } = await store.sync({ action: "status", after })); } catch (e) { if (e instanceof AuthError || e instanceof SyncError) throw e; }
+    }
+    const fresh = await store.load();
+    const n = fresh.acts.filter((a) => !known.has(a.id)).length;
+    const news = n ? `${n} ${n === 1 ? "activitat nova" : "activitats noves"}.` : "Cap activitat nova.";
+    sync.note = state === "done" ? `Fet. ${news}` : state === "failed" ? `No ha acabat bé i poden faltar dades. ${news}` : "Triga més del normal. Mira-ho d'aquí a una estona.";
+    sync.busy = false;
+    show(fresh);
+  } catch (e) {
+    sync.busy = false;
+    if (e instanceof AuthError) { sync.note = ""; fail(e); return; }
+    sync.note = navigator.onLine ? (e instanceof TypeError ? "No s'ha pogut connectar. Torna-ho a provar." : e.message) : "No hi ha connexió a internet.";
+    paintSync();
+  }
+}
 const actions = {
+  sync: runSync,
   "share-route": async (d) => {
     const file = gpxFile(routeOf(db.plan.find((p) => p.id === d.id)));
     try { await navigator.share({ files: [file] }); } catch (e) { if (e.name !== "AbortError") toast("No s'ha pogut compartir. Prova «Baixar GPX»."); }
@@ -455,7 +495,7 @@ const actions = {
   "new-workout": (d) => workoutForm({ day: d.day, sport: "run" }),
   "edit-race": (d) => raceForm(db.races.find((r) => r.id === d.id)),
   "new-race": () => raceForm({ priority: "B" }),
-  logout: () => { store.logout(); db = EMPTY; render(); },
+  logout: () => { store.logout(); db = EMPTY; sync.note = ""; render(); },
   retry: () => start(),
 };
 app.addEventListener("click", (e) => {
@@ -501,8 +541,9 @@ function fail(e) {
   if (e instanceof AuthError) { render(); app.querySelector(".error").textContent = e.message; return; }
   app.innerHTML = `<section><h1>No s'han pogut carregar les dades</h1><p class="muted">${esc(navigator.onLine ? e.message : "No hi ha connexió a internet.")}</p><button class="main" data-do="retry">Tornar-ho a provar</button></section>`;
 }
-async function reload() {
-  db = await store.load();
+async function reload() { show(await store.load()); }
+function show(data) {
+  db = data;
   db.plan.sort((a, b) => a.day.localeCompare(b.day));
   db.races.sort((a, b) => a.race_date.localeCompare(b.race_date));
   render();

@@ -32,6 +32,15 @@ function byDay(rows) {
 // ---------------------------------------------------------------- Supabase
 export class AuthError extends Error {}
 
+// Errors que no s'arreglen tornant-ho a provar al cap d'uns segons.
+const SYNC_ERRORS = {
+  no_token: "Falta posar la clau de GitHub a Supabase.",
+  token_expired: "La clau de GitHub ha caducat o no és correcta. Cal posar-ne una de nova a Supabase.",
+  token_scope: "La clau de GitHub no té el permís que cal.",
+  owner: "Aquest usuari no pot sincronitzar.",
+};
+export class SyncError extends Error {}
+
 export class Remote {
   constructor(url, key) {
     this.url = url.replace(/\/+$/, "");
@@ -82,6 +91,20 @@ export class Remote {
     if (r.status === 401) { this.#setSession(null); throw new AuthError("La sessió ha caducat. Torna a entrar."); }
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || `Error ${r.status}`);
     return r.json();
+  }
+  // action: "start" engega la sincronització; "status" diu com va.
+  async sync(body) {
+    await this.#fresh();
+    const r = await fetch(`${this.url}/functions/v1/sync-now`, {
+      method: "POST",
+      headers: { apikey: this.key, Authorization: `Bearer ${this.session.access}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const out = await r.json().catch(() => ({}));
+    if (r.status === 401) { this.#setSession(null); throw new AuthError("La sessió ha caducat. Torna a entrar."); }
+    if (SYNC_ERRORS[out.error]) throw new SyncError(SYNC_ERRORS[out.error]);
+    if (!r.ok) throw new Error("No s'ha pogut sincronitzar. Torna-ho a provar.");
+    return out;
   }
   async load() {
     const from = addDays(today(), -HISTORY_DAYS);

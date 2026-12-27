@@ -32,6 +32,10 @@ button:disabled { opacity: .5; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 
+#sync { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 14px; color: var(--soft); }
+#sync strong { display: block; color: var(--ink); }
+#sync button { flex: none; font-size: 15px; background: var(--card); }
+
 .race-hero { background: var(--track); color: var(--on-track); gap: 2px; }
 .race-hero strong { font-size: 60px; line-height: 1.05; letter-spacing: -.04em; }
 .race-hero p:first-child { font-size: 19px; font-weight: 600; }
