@@ -1,4 +1,4 @@
-import { AuthError, Demo, Remote, addDays, daysBetween, monday, parse, today } from "./data.js";
+import { AuthError, Demo, Remote, addDays, daysBetween, iso, monday, parse, today } from "./data.js";
 
 const cfg = window.ENTRENOS_CONFIG || {};
 const store = cfg.supabaseUrl && cfg.supabaseKey ? new Remote(cfg.supabaseUrl, cfg.supabaseKey) : new Demo();
@@ -11,7 +11,9 @@ const STATUS = { planned: "Pendent", done: "Fet", skipped: "Saltat", modified: "
 const EMPTY = { acts: [], plan: [], races: [], wellness: [], syncedAt: null };
 const WEEKS = 12, NIGHTS = 14, HRV_DAYS = 28;
 let db = EMPTY;
-let tab = "avui", week = monday(today());
+let tab = "avui";
+// Pantalla Pla: cursor = dia que marca la setmana o el mes que es veu; open = dia desplegat.
+let mode = localStorage.getItem("entrenos.mode") === "mes" ? "mes" : "setmana", cursor = today(), open = today(), lastDay = today();
 const picked = { km: WEEKS - 1, sleep: NIGHTS - 1, hrv: HRV_DAYS - 1 };
 
 // ---------------------------------------------------------------- Format
@@ -112,6 +114,59 @@ function activity(a) {
   return `<li><span><strong>${esc(a.name || a.type)}</strong><small>${bits.join(" · ")}</small></span><time>${shortDay(dayOf(a))}</time></li>`;
 }
 
+// ---------------------------------------------------------------- Dies del pla
+const range = (from, n) => Array.from({ length: n }, (_, i) => addDays(from, i));
+const nextMonth = (s, n) => { const d = parse(s); return iso(new Date(d.getFullYear(), d.getMonth() + n, 1)); };
+const kindOf = (a) => (isRun(a) ? "run" : a.type === "strength_training" ? "strength" : "cross");
+function dayData(d) {
+  const plan = db.plan.filter((p) => p.day === d), linked = new Set(db.plan.map((p) => p.activity_id));
+  return { plan, races: db.races.filter((r) => r.race_date === d), extra: between(d, d).filter((a) => !linked.has(a.id)) };
+}
+// Marques d'un dia: forma segons l'esport, plena si està fet.
+const marks = ({ plan, extra }) => [
+  ...plan.filter((p) => p.sport !== "rest" && p.status !== "skipped").map((p) => [p.sport, doneState(p)]),
+  ...extra.map((a) => [kindOf(a), true]),
+].slice(0, 3).map(([s, full]) => `<i class="m ${s === "run" || s === "strength" ? s : "cross"} ${full ? "full" : ""}"></i>`).join("");
+const summary = ({ plan, races, extra }) => [
+  ...races.map((r) => `Cursa: ${r.name}`),
+  ...plan.filter((p) => !races.some((r) => r.name === p.title)).map((p) => p.title),
+  ...(plan.length ? [] : extra.map((a) => a.name || a.type)),
+];
+
+function dayDetail(d) {
+  const x = dayData(d);
+  return `${x.races.map((r) => `<p class="raceday">Cursa: ${esc(r.name)}</p>`).join("")}
+    ${x.plan.map(workout).join("")}
+    ${x.extra.length ? `<div><h3 class="sub">Fet segons Garmin</h3><ul class="acts">${x.extra.map(activity).join("")}</ul></div>` : ""}
+    ${x.plan.length || x.races.length || x.extra.length ? "" : `<p class="empty">No hi ha res planificat.</p>`}
+    <button class="add" data-do="new-workout" data-day="${d}">+ Afegir entreno</button>`;
+}
+
+function dayRow(d) {
+  const x = dayData(d), on = d === open, names = summary(x), first = x.plan[0];
+  const act = !first && x.extra[0];
+  const goal = act ? [act.distance_m > 0 && `${num(act.distance_m / 1000)} km`, time(act.duration_s)].filter(Boolean).join(" · ") : first && [first.target_distance_km && `${num(first.target_distance_km)} km`, first.target_duration_min && time(first.target_duration_min * 60)].filter(Boolean).join(" · ");
+  const state = first && first.status !== "planned" ? STATUS[first.status] : "";
+  return `<div class="day ${on ? "open" : ""} ${d === today() ? "now" : ""}">
+    <button class="dayrow" data-do="day" data-day="${d}" aria-expanded="${on}">
+      <span class="date"><small>${date(d, { weekday: "short" }).replace(".", "")}</small><b>${parse(d).getDate()}</b></span>
+      <span class="what">${on ? `<strong>${longDay(d)}</strong>` : `<strong class="${names.length ? "" : "none"}">${names.map(esc).join(" + ") || "Lliure"}</strong>${goal || state ? `<small>${[goal, state].filter(Boolean).join(" · ")}</small>` : ""}`}</span>
+      <span class="marks">${marks(x)}</span><span class="chev" aria-hidden="true"></span>
+    </button>${on ? `<div class="detail">${dayDetail(d)}</div>` : ""}</div>`;
+}
+
+function monthView(from, to) {
+  const start = monday(from), n = Math.ceil((daysBetween(start, to) + 1) / 7) * 7;
+  return `<section class="month"><div class="grid7 names" aria-hidden="true">${range(start, 7).map((d) => `<span>${date(d, { weekday: "short" }).replace(".", "")}</span>`).join("")}</div>
+      <div class="grid7">${range(start, n).map((d) => {
+        if (d < from || d > to) return "<span></span>";
+        const x = dayData(d);
+        return `<button class="cell ${x.races.length ? "race" : ""} ${d === today() ? "now" : ""}" data-do="day" data-day="${d}" aria-pressed="${d === open}" aria-label="${longDay(d)}: ${summary(x).map(esc).join(", ") || "lliure"}"><b>${parse(d).getDate()}</b><span class="marks">${marks(x)}</span></button>`;
+      }).join("")}</div>
+      <p class="key"><span><i class="m run"></i>Córrer</span><span><i class="m strength"></i>Força</span><span><i class="m cross"></i>Altres</span><span><i class="m run full"></i>Fet</span><span><i class="m race"></i>Cursa</span></p></section>
+    ${open && open >= from && open <= to ? `<section class="detail"><h2 class="cap">${longDay(open)}</h2>${dayDetail(open)}</section>` : `<p class="empty center">Toca un dia per veure l'entreno.</p>`}`;
+}
+
 // ---------------------------------------------------------------- Pantalles
 const views = {
   avui() {
@@ -139,15 +194,18 @@ const views = {
   },
 
   pla() {
-    const t = today(), days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
-    return `<header><h1>Pla</h1><p>${shortDay(week)} – ${shortDay(days[6])}</p></header>
-      <div class="weeknav"><button data-do="week" data-n="-7">Anterior</button><button data-do="week" data-n="0">Aquesta</button><button data-do="week" data-n="7">Següent</button></div>
-      ${days.map((d) => {
-        const race = db.races.filter((r) => r.race_date === d);
-        return `<section class="day ${d === t ? "now" : ""}"><div class="row"><h2>${longDay(d)}</h2><button class="add" data-do="new-workout" data-day="${d}" aria-label="Afegir entreno, ${longDay(d)}">+</button></div>
-          ${race.map((r) => `<p class="raceday">Cursa: ${esc(r.name)}</p>`).join("")}
-          ${db.plan.filter((p) => p.day === d).map(workout).join("")}</section>`;
-      }).join("")}`;
+    const t = today(), month = mode === "mes";
+    const from = month ? `${cursor.slice(0, 7)}-01` : monday(cursor), to = month ? addDays(nextMonth(from, 1), -1) : addDays(from, 6);
+    const title = month ? date(from, { month: "long", year: "numeric" }) : `${shortDay(from)} – ${shortDay(to)}`;
+    const goal = sum(db.plan.filter((p) => p.sport === "run" && p.day >= from && p.day <= to), "target_distance_km");
+    const km = sum(between(from, to).filter(isRun), "distance_m") / 1000;
+    const tab = (id, name) => `<button data-do="mode" data-mode="${id}" aria-pressed="${mode === id}">${name}</button>`;
+    return `<header><h1>Pla</h1><div class="seg">${tab("setmana", "Setmana")}${tab("mes", "Mes")}</div></header>
+      <div class="period"><button data-do="move" data-n="-1" aria-label="${month ? "Mes" : "Setmana"} anterior">‹</button>
+        <p aria-live="polite"><strong>${title}</strong><small>${num(km)} km fets${goal ? ` · ${num(goal)} al pla` : ""}</small></p>
+        <button data-do="move" data-n="1" aria-label="${month ? "Mes" : "Setmana"} següent">›</button></div>
+      ${t < from || t > to ? `<button class="wide" data-do="now">Tornar a avui</button>` : ""}
+      ${month ? monthView(from, to) : `<section class="week">${range(from, 7).map(dayRow).join("")}</section>`}`;
   },
 
   evolucio() {
@@ -368,7 +426,29 @@ const actions = {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
   },
-  week: (d) => { week = d.n === "0" ? monday(today()) : addDays(week, Number(d.n)); render(); },
+  mode: (d) => {
+    mode = d.mode;
+    localStorage.setItem("entrenos.mode", mode);
+    cursor = open ?? cursor;
+    render();
+    app.querySelector(`[data-mode="${mode}"]`).focus({ preventScroll: true });
+  },
+  move: (d) => {
+    cursor = mode === "mes" ? nextMonth(cursor, Number(d.n)) : addDays(monday(cursor), 7 * Number(d.n));
+    const t = today();
+    open = (mode === "mes" ? cursor.slice(0, 7) === t.slice(0, 7) : cursor === monday(t)) ? t : null;
+    render();
+    app.querySelector(`[data-do="move"][data-n="${d.n}"]`).focus({ preventScroll: true });
+  },
+  now: () => { goToday(); render(); },
+  day: (d) => {
+    // El dia tocat no es mou de lloc encara que se'n plegui un altre més amunt.
+    const find = () => app.querySelector(`[data-do="day"][data-day="${d.day}"]`), top = find().getBoundingClientRect().top;
+    open = open === d.day && mode === "setmana" ? null : d.day;
+    render();
+    scrollBy(0, find().getBoundingClientRect().top - top);
+    find().focus({ preventScroll: true });
+  },
   pick: (d) => { pick(d); app.querySelector(`[data-fig="${d.chart}"] .on`).focus({ preventScroll: true }); },
   log: (d) => logForm(db.plan.find((p) => p.id === d.id)),
   "edit-workout": (d) => workoutForm(db.plan.find((p) => p.id === d.id)),
@@ -405,6 +485,7 @@ tabs.addEventListener("click", (e) => {
   const b = e.target.closest("[data-tab]");
   if (!b) return;
   tab = b.dataset.tab;
+  if (tab === "pla") goToday();
   render();
   scrollTo(0, 0);
   app.focus({ preventScroll: true });
@@ -431,11 +512,13 @@ async function start() {
   try { await reload(); } catch (e) { fail(e); }
 }
 
+function goToday() { cursor = open = lastDay = today(); }
+
 // En tornar a obrir l'app, mostra els canvis que hagi fet Claude o Garmin.
 let hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) hiddenAt = Date.now();
-  else if (Date.now() - hiddenAt > 60000 && !dlg.open) start();
+  else if (Date.now() - hiddenAt > 60000 && !dlg.open) { if (lastDay !== today()) goToday(); start(); }
 });
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
 start();
