@@ -40,6 +40,7 @@ const dayOf = (a) => (a.start_local || "").slice(0, 10);
 const between = (from, to) => db.acts.filter((a) => dayOf(a) >= from && dayOf(a) <= to);
 const sum = (list, k) => list.reduce((t, x) => t + (Number(x[k]) || 0), 0);
 const doneState = (p) => p.status === "done" || p.status === "modified";
+const unrated = (p) => doneState(p) && !p.rpe && !p.feedback;
 
 function weekStats(start) {
   const runs = between(start, addDays(start, 6)).filter(isRun);
@@ -77,7 +78,7 @@ function workout(p) {
     ${real ? `<p class="real">Real: ${real}</p>` : ""}
     ${p.rpe || p.feedback ? `<p class="real">${[p.rpe && `Esforç ${p.rpe}/10`, p.feedback && esc(p.feedback)].filter(Boolean).join(" · ")}</p>` : ""}
     <div class="actions">
-      ${p.sport !== "rest" ? `<button class="${p.status === "planned" ? "main" : ""}" data-do="log" data-id="${esc(p.id)}">${p.status === "planned" ? "Marcar com a fet" : "Canviar valoració"}</button>` : ""}
+      ${p.sport !== "rest" ? `<button class="${p.status === "planned" || unrated(p) ? "main" : ""}" data-do="log" data-id="${esc(p.id)}">${p.status === "planned" ? "Marcar com a fet" : unrated(p) ? "Valorar" : "Canviar valoració"}</button>` : ""}
       <button data-do="edit-workout" data-id="${esc(p.id)}">Editar</button>
     </div>
   </article>`;
