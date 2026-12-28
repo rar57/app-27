@@ -1,7 +1,7 @@
 // Exercicis de força: dibuixos en moviment i explicacions. Quins toquen i quantes repeticions
 // ve del pla: details = { rounds, rest, exercises: [{ id, reps | secs, sides, name }] }.
 // Cada dibuix es calcula: es donen maluc i peu, i el genoll surt de la llargada de la cama.
-const N = 10, mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 function joint(a, b, l1, l2, side) {
   const dx = b[0] - a[0], dy = b[1] - a[1], d = Math.min(Math.hypot(dx, dy), l1 + l2 - .01);
   const u = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - u * u)), k = Math.hypot(dx, dy);
@@ -41,15 +41,33 @@ const FIGS = {
   }],
 };
 const pts = (a) => a.map((q) => q.map((v) => v.toFixed(1)).join()).join(" ");
+// Atributs de cada peça: cap (h), coixí (p) o línia.
+const attrs = ([c, q]) => (c === "h" ? { cx: q[0].toFixed(1), cy: q[1].toFixed(1) } : c === "p" ? { x: q[0].toFixed(1), y: q[1].toFixed(1), width: q[2].toFixed(1), height: q[3].toFixed(1) } : { points: pts(q) });
 export function drawing(id, name) {
   if (!Object.hasOwn(FIGS, id)) return "";
-  const [dur, pose] = FIGS[id], fr = [...Array(N + 1)].map((_, i) => pose((1 - Math.cos(Math.PI * i / N)) / 2));
-  const all = [...fr, fr[N], fr[N], ...fr.slice().reverse(), fr[0]];
-  const an = (at, get) => { const v = all.map(get); return v.every((x) => x === v[0]) ? "" : `<animate attributeName="${at}" dur="${dur}s" repeatCount="indefinite" values="${v.join(";")}"/>`; };
-  return `<svg class="fig" viewBox="${id === "pont" || id === "planxa" ? "0 56 200 104" : "0 0 200 160"}" role="img" aria-label="Dibuix en moviment: ${name}">${fr[N].map(([c, q], i) =>
-    c === "h" ? `<circle class="h" r="10" cx="${q[0].toFixed(1)}" cy="${q[1].toFixed(1)}">${an("cx", (f) => f[i][1][0].toFixed(1))}${an("cy", (f) => f[i][1][1].toFixed(1))}</circle>`
-    : c === "p" ? `<rect class="p" rx="6" x="${q[0]}" y="${q[1]}" width="${q[2]}" height="${q[3]}">${an("x", (f) => f[i][1][0].toFixed(1))}${an("width", (f) => f[i][1][2].toFixed(1))}</rect>`
-    : `<polyline class="${c}" points="${pts(q)}">${an("points", (f) => pts(f[i][1]))}</polyline>`).join("")}</svg>`;
+  return `<svg class="fig" data-fig-id="${id}" viewBox="${id === "pont" || id === "planxa" ? "0 56 200 104" : "0 0 200 160"}" role="img" aria-label="Dibuix en moviment: ${name}">${FIGS[id][1](1).map((x) => {
+    const at = Object.entries(attrs(x)).map(([k, v]) => `${k}="${v}"`).join(" ");
+    return x[0] === "h" ? `<circle class="h" r="10" ${at}/>` : x[0] === "p" ? `<rect class="p" rx="6" ${at}/>` : `<polyline class="${x[0]}" ${at}/>`;
+  }).join("")}</svg>`;
+}
+// Mou tots els dibuixos que hi ha a la pantalla i s'atura quan no en queda cap.
+// Es mouen també amb «reduir el moviment» activat: el moviment és l'explicació, i és lent i petit.
+let moving = false;
+export function move() {
+  if (moving) return;
+  moving = true;
+  const frame = (ms) => {
+    const figs = document.querySelectorAll(".fig");
+    if (!figs.length) { moving = false; return; }
+    for (const f of figs) {
+      const [secs, pose] = FIGS[f.dataset.figId], c = (ms / 1000 / secs) % 1;
+      // Anada, pausa curta, tornada, pausa curta.
+      const k = c < 0.42 ? c / 0.42 : c < 0.54 ? 1 : c < 0.96 ? (0.96 - c) / 0.42 : 0;
+      pose((1 - Math.cos(Math.PI * k)) / 2).forEach((x, i) => { for (const [a, v] of Object.entries(attrs(x))) f.children[i].setAttribute(a, v); });
+    }
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
 }
 
 const CATALOG = {

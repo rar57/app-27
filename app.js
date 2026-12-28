@@ -1,6 +1,6 @@
 import { AuthError, Demo, Remote, SyncError, addDays, daysBetween, iso, monday, parse, today } from "./data.js";
 import { MOMENTS, PAIN_LIMIT, assess, dayAdvice, foodFor, momentOf, painAdvice, painLevel, painOf, readiness, weekNotes } from "./coach.js";
-import { advance, back, drawing, sessionOf } from "./gym.js";
+import { advance, back, drawing, move, sessionOf } from "./gym.js";
 
 const cfg = window.ENTRENOS_CONFIG || {};
 const store = cfg.supabaseUrl && cfg.supabaseKey ? new Remote(cfg.supabaseUrl, cfg.supabaseKey) : new Demo();
@@ -168,10 +168,6 @@ function gymList(p) {
     return `<li><details data-fold="${esc(id)}" ${unfolded.has(id) ? "open" : ""}><summary>${drawing(x.id, esc(x.name))}<span><strong>${esc(x.name)}</strong><small>${x.n ? `${x.n} ${x.unit}` : ""}</small></span><i class="chev"></i></summary><div class="how">${gymHow(x)}</div></details></li>`;
   }).join("")}</ul>`;
 }
-// Qui té el moviment reduït activat al mòbil veu els dibuixos quiets.
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const still = (el) => { if (calm.matches) el.querySelectorAll(".fig").forEach((f) => f.pauseAnimations()); };
-
 // Pas a pas: un exercici per pantalla, amb temps i descansos. El compte va amb l'hora real: si el mòbil es bloqueja, no es perd.
 function gymGuide(p) {
   const s = sessionOf(p);
@@ -206,7 +202,7 @@ function gymGuide(p) {
         <details class="more"><summary>Com es fa</summary><div>${gymHow(x)}</div></details>
         <p class="center muted">${after.end ? "És l'últim" : after.rest ? `Després: descans de ${s.rest} s` : after.side ? "Després: l'altre costat" : `Després: ${esc(s.items[after.i].name)}`}</p>${foot}`}</div>`;
     if (at.rest) count(s.rest);
-    still(dlg);
+    move();
     dlg.scrollTop = 0;
     dlg.querySelector("#dlg-title").focus({ preventScroll: true });
   };
@@ -574,7 +570,7 @@ function render() {
         <label>Correu<input name="email" type="email" autocomplete="username" required></label>
         <label>Contrasenya<input name="password" type="password" autocomplete="current-password" required></label>
         <p class="error" role="alert"></p><button class="main wide">Entrar</button></form>`;
-  still(app);
+  move();
 }
 
 // ---------------------------------------------------------------- Formularis
