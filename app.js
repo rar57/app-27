@@ -1,4 +1,5 @@
 import { AuthError, Demo, Remote, SyncError, addDays, daysBetween, iso, monday, parse, today } from "./data.js";
+import { MOMENTS, assess, foodFor, momentOf } from "./coach.js";
 
 const cfg = window.ENTRENOS_CONFIG || {};
 const store = cfg.supabaseUrl && cfg.supabaseKey ? new Remote(cfg.supabaseUrl, cfg.supabaseKey) : new Demo();
@@ -65,6 +66,34 @@ function matchActivity(p) {
 }
 
 // ---------------------------------------------------------------- Peces
+// Entrenos amb «Què menjo?» desplegat i a quina hora se sol sortir (es recorda).
+const eating = new Set();
+let moment = localStorage.getItem("entrenos.moment") in MOMENTS ? localStorage.getItem("entrenos.moment") : "mati";
+
+function verdict(p, act) {
+  const v = assess(p, act, db.races);
+  if (!v) return "";
+  const next = db.plan.find((x) => x.day > p.day && x.day >= today() && x.status === "planned" && x.sport !== "rest");
+  const mark = { ok: "✓ Bé", eye: "A vigilar", none: "Falta" };
+  return `<div class="verdict"><h4>${v.title}</h4>
+    <dl>${v.rows.map((r) => `<div><dt>${r.name}</dt><dd><b>${r.value}</b><small>${r.plan}</small></dd><dd class="${r.state}">${mark[r.state]}</dd></div>`).join("")}</dl>
+    ${v.notes.length ? `<p>${v.notes.join(" ")}</p>` : ""}
+    ${next && p.day >= addDays(today(), -2) ? `<p class="then"><b>Següent:</b> ${esc(next.title)}, ${longDay(next.day)}.${v.pain === null ? " Si tens cap molèstia, apunta-la de 0 a 10 a la valoració." : ""}</p>` : ""}</div>`;
+}
+
+function food(p, act) {
+  if (p.sport === "rest" || p.status === "skipped" || p.day < today()) return "";
+  const done = p.status !== "planned", list = (a) => `<ul class="eat">${a.map((x) => `<li>${x}</li>`).join("")}</ul>`;
+  const at = done && act ? momentOf(Number(act.start_local.slice(11, 13))) : moment;
+  const f = foodFor(p, at, db.races);
+  return `<details class="food" data-food="${esc(p.id)}" ${eating.has(p.id) ? "open" : ""}><summary>${done ? "Què menjo ara?" : "Què menjo?"}</summary><div>
+    <p class="muted">${f.why}</p>
+    ${done && act ? "" : `<div class="seg" role="group" aria-label="Quan surts">${Object.entries(MOMENTS).map(([k, t]) => `<button data-do="moment" data-m="${k}" data-id="${esc(p.id)}" aria-pressed="${k === at}">${t}</button>`).join("")}</div>`}
+    ${done ? "" : `<h4>Abans</h4>${list(f.before)}${f.tip ? `<p class="muted">${f.tip}</p>` : ""}<h4>Durant</h4><p>${f.during}</p>`}
+    <h4>Després</h4>${list(f.after)}
+    <small>Consells generals. Tria coses que ja saps que et senten bé.</small></div></details>`;
+}
+
 function workout(p) {
   const act = db.acts.find((a) => a.id === p.activity_id);
   const goal = [p.target_distance_km && `${num(p.target_distance_km)} km`, p.target_duration_min && time(p.target_duration_min * 60)].filter(Boolean).join(" · ");
@@ -77,6 +106,8 @@ function workout(p) {
     ${route(p)}
     ${real ? `<p class="real">Real: ${real}</p>` : ""}
     ${p.rpe || p.feedback ? `<p class="real">${[p.rpe && `Esforç ${p.rpe}/10`, p.feedback && esc(p.feedback)].filter(Boolean).join(" · ")}</p>` : ""}
+    ${verdict(p, act)}
+    ${food(p, act)}
     <div class="actions">
       ${p.sport !== "rest" ? `<button class="${p.status === "planned" || unrated(p) ? "main" : ""}" data-do="log" data-id="${esc(p.id)}">${p.status === "planned" ? "Marcar com a fet" : unrated(p) ? "Valorar" : "Canviar valoració"}</button>` : ""}
       <button data-do="edit-workout" data-id="${esc(p.id)}">Editar</button>
@@ -491,6 +522,12 @@ const actions = {
     find().focus({ preventScroll: true });
   },
   pick: (d) => { pick(d); app.querySelector(`[data-fig="${d.chart}"] .on`).focus({ preventScroll: true }); },
+  moment: (d) => {
+    moment = d.m;
+    localStorage.setItem("entrenos.moment", moment);
+    render();
+    app.querySelector(`[data-food="${d.id}"] [data-m="${d.m}"]`).focus({ preventScroll: true });
+  },
   log: (d) => logForm(db.plan.find((p) => p.id === d.id)),
   "edit-workout": (d) => workoutForm(db.plan.find((p) => p.id === d.id)),
   "new-workout": (d) => workoutForm({ day: d.day, sport: "run" }),
@@ -503,6 +540,11 @@ app.addEventListener("click", (e) => {
   const el = e.target.closest("[data-do]");
   if (el) actions[el.dataset.do](el.dataset);
 });
+// «toggle» no puja pel DOM: cal escoltar-lo en captura.
+app.addEventListener("toggle", (e) => {
+  const id = e.target.dataset?.food;
+  if (id) eating[e.target.open ? "add" : "delete"](id);
+}, true);
 app.addEventListener("keydown", (e) => {
   const el = e.target.closest(".hit");
   if (el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); actions.pick(el.dataset); }

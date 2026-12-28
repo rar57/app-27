@@ -108,7 +108,8 @@ export class Remote {
   }
   async load() {
     const from = addDays(today(), -HISTORY_DAYS);
-    const cols = "id,start_local,name,type,distance_m,duration_s,elevation_gain_m,avg_hr,avg_speed_ms,training_load";
+    const cols = "id,start_local,name,type,distance_m,duration_s,elevation_gain_m,avg_hr,avg_speed_ms,training_load," +
+      [1, 2, 3, 4, 5].map((z) => `z${z}:raw->hrTimeInZone_${z}`).join(",");
     const [acts, plan, races, sync, wellness] = await Promise.all([
       this.#rest(`activities?select=${cols}&start_local=gte.${from}&order=start_local.desc`),
       this.#rest(`planned_workouts?day=gte.${from}&order=day.asc,created_at.asc`),
