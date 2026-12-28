@@ -1,6 +1,6 @@
 // Primer la xarxa i, sense cobertura, la còpia desada. Només els fitxers de l'app:
 // les dades de Supabase no es desen mai aquí.
-const CACHE = "entrenos-v6";
+const CACHE = "entrenos-v7";
 const FILES = ["./", "app.css", "app.js", "data.js", "coach.js", "config.js", "manifest.webmanifest", "icon-180.png", "icon-192.png"];
 
 self.addEventListener("install", (e) => {

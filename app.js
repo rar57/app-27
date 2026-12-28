@@ -41,7 +41,7 @@ const dayOf = (a) => (a.start_local || "").slice(0, 10);
 const between = (from, to) => db.acts.filter((a) => dayOf(a) >= from && dayOf(a) <= to);
 const sum = (list, k) => list.reduce((t, x) => t + (Number(x[k]) || 0), 0);
 const doneState = (p) => p.status === "done" || p.status === "modified";
-const unrated = (p) => doneState(p) && !p.rpe && !p.feedback;
+const unrated = (p) => doneState(p) && !p.rpe && !p.feedback && painOf(p) == null;
 
 function weekStats(start) {
   const runs = between(start, addDays(start, 6)).filter(isRun);
@@ -99,9 +99,9 @@ function food(p, act) {
     <small>Consells generals. Tria coses que ja saps que et senten bé.</small></div></details>`;
 }
 
-const workoutActions = (p) => `<div class="actions">
+const workoutActions = (p, edit = true) => `<div class="actions">
       ${p.sport !== "rest" ? `<button class="${p.status === "planned" || unrated(p) ? "main" : ""}" data-do="log" data-id="${esc(p.id)}">${p.status === "planned" ? "Marcar com a fet" : unrated(p) ? "Valorar" : "Canviar valoració"}</button>` : ""}
-      <button data-do="edit-workout" data-id="${esc(p.id)}">Editar</button>
+      ${edit ? `<button data-do="edit-workout" data-id="${esc(p.id)}">Editar</button>` : ""}
     </div>`;
 
 function workout(p) {
@@ -123,6 +123,7 @@ function workout(p) {
 }
 
 // L'entreno a la pantalla Avui: xifres a la vista i la resta plegada.
+// Un cop fet i valorat, només es pot canviar des de Pla.
 function todayWorkout(p) {
   const act = db.acts.find((a) => a.id === p.activity_id), done = doneState(p), v = assess(p, act, db.races);
   const target = (p.description ?? "").match(/(\d:\d\d)\s*[-–]\s*(\d:\d\d)\s*\/km/);
@@ -141,7 +142,7 @@ function todayWorkout(p) {
     ${done ? more(`val-${p.id}`, v ? "La valoració" : "Els detalls", felt || "Encara no l'has valorat", desc + notes + verdict(p, act)) : ""}
     ${routeOf(p) ? more(`ruta-${p.id}`, "La ruta", `${num(routeOf(p).km)} km · ${num(routeOf(p).up, 0)} m+`, route(p)) : ""}
     ${food(p, act)}
-    ${workoutActions(p)}
+    ${p.status === "planned" || unrated(p) ? workoutActions(p, p.status === "planned") : ""}
   </article>`;
 }
 
