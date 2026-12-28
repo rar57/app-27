@@ -508,7 +508,7 @@ const actions = {
   move: (d) => {
     cursor = mode === "mes" ? nextMonth(cursor, Number(d.n)) : addDays(monday(cursor), 7 * Number(d.n));
     const t = today();
-    open = (mode === "mes" ? cursor.slice(0, 7) === t.slice(0, 7) : cursor === monday(t)) ? t : null;
+    open = (mode === "mes" ? cursor.slice(0, 7) === t.slice(0, 7) : cursor === monday(t)) ? openToday() : null;
     render();
     app.querySelector(`[data-do="move"][data-n="${d.n}"]`).focus({ preventScroll: true });
   },
@@ -596,7 +596,12 @@ async function start() {
   try { await reload(); } catch (e) { fail(e); }
 }
 
-function goToday() { cursor = open = lastDay = today(); }
+// Per defecte es desplega avui, però no si l'entreno ja està fet.
+function openToday() {
+  const t = today(), list = db.plan.filter((p) => p.day === t && p.sport !== "rest");
+  return list.some(doneState) && !list.some((p) => p.status === "planned") ? null : t;
+}
+function goToday() { cursor = lastDay = today(); open = openToday(); }
 
 // En tornar a obrir l'app, mostra els canvis que hagi fet Claude o Garmin.
 let hiddenAt = 0;
