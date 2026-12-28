@@ -101,7 +101,7 @@ function food(p, act) {
 }
 
 const workoutActions = (p, edit = true) => `<div class="actions">
-      ${p.sport !== "rest" ? `<button class="${p.status === "planned" || unrated(p) ? "main" : ""}" data-do="log" data-id="${esc(p.id)}">${p.status === "planned" ? "Marcar com a fet" : unrated(p) ? "Valorar" : "Canviar valoració"}</button>` : ""}
+      ${p.sport !== "rest" ? `<button class="${(p.status === "planned" && !sessionOf(p)) || unrated(p) ? "main" : ""}" data-do="log" data-id="${esc(p.id)}">${p.status === "planned" ? "Marcar com a fet" : unrated(p) ? "Valorar" : "Canviar valoració"}</button>` : ""}
       ${edit ? `<button data-do="edit-workout" data-id="${esc(p.id)}">Editar</button>` : ""}
     </div>`;
 
@@ -159,7 +159,7 @@ function gymSaved(p) {
 }
 const gymNote = (s) => `${s.rounds} ${s.rounds === 1 ? "ronda" : "rondes"} · ${s.items.length} ${s.items.length === 1 ? "exercici" : "exercicis"}`;
 const gymHow = (x) => `${x.how.length ? `<ul class="eat">${x.how.map((t) => `<li>${t}</li>`).join("")}</ul>` : ""}${x.care ? `<p><b>Vigila:</b> ${x.care}</p>` : ""}${x.gym ? `<p class="then"><b>Al gimnàs:</b> ${x.gym}</p>` : ""}`;
-const gymStart = (p) => (sessionOf(p) && p.status === "planned" ? `<button class="wide" data-do="gym" data-id="${esc(p.id)}">${gymSaved(p) ? "Continua el pas a pas" : "Comença pas a pas"}</button>` : "");
+const gymStart = (p) => (sessionOf(p) && p.status === "planned" ? `<button class="main wide" data-do="gym" data-id="${esc(p.id)}">${gymSaved(p) ? "Continua el pas a pas" : "Comença pas a pas"}</button>` : "");
 function gymList(p) {
   const s = sessionOf(p);
   if (!s) return "";
