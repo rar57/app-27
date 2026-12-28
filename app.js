@@ -66,12 +66,15 @@ function matchActivity(p) {
 }
 
 // ---------------------------------------------------------------- Peces
-// Entrenos amb «Què menjo?» desplegat i a quina hora se sol sortir (es recorda).
-const eating = new Set();
+// Desplegables oberts (es mantenen en tornar a pintar) i a quina hora se sol sortir (es recorda).
+const unfolded = new Set();
 let moment = localStorage.getItem("entrenos.moment") in MOMENTS ? localStorage.getItem("entrenos.moment") : "mati";
 
 const MARK = { ok: "✓ Bé", eye: "A vigilar", none: "Falta", blank: "" };
 const checks = (rows) => `<dl class="checks">${rows.map((r) => `<div><dt>${r.name}</dt><dd><b>${r.value}</b><small>${r.plan}</small></dd><dd class="${r.state ?? ""}">${MARK[r.state] ?? ""}</dd></div>`).join("")}</dl>`;
+
+const more = (id, title, note, body) => `<details class="more" data-fold="${esc(id)}" ${unfolded.has(id) ? "open" : ""}><summary><span><strong>${title}</strong>${note ? `<small>${note}</small>` : ""}</span></summary><div>${body}</div></details>`;
+const tiles = (list, cls = "") => `<div class="tiles ${cls}">${list.map(([v, t, tone]) => `<div class="${tone ?? ""}"><b>${v}</b><small>${t}</small></div>`).join("")}</div>`;
 
 function verdict(p, act) {
   const v = assess(p, act, db.races);
@@ -88,13 +91,18 @@ function food(p, act) {
   const done = p.status !== "planned", list = (a) => `<ul class="eat">${a.map((x) => `<li>${x}</li>`).join("")}</ul>`;
   const at = done && act ? momentOf(Number(act.start_local.slice(11, 13))) : moment;
   const f = foodFor(p, at, db.races);
-  return `<details class="food" data-food="${esc(p.id)}" ${eating.has(p.id) ? "open" : ""}><summary>${done ? "Què menjo ara?" : "Què menjo?"}</summary><div>
+  return `<details class="food" data-fold="${esc(p.id)}" ${unfolded.has(p.id) ? "open" : ""}><summary>${done ? "Què menjo ara?" : "Què menjo?"}</summary><div>
     <p class="muted">${f.why}</p>
     ${done && act ? "" : `<div class="seg" role="group" aria-label="Quan surts">${Object.entries(MOMENTS).map(([k, t]) => `<button data-do="moment" data-m="${k}" data-id="${esc(p.id)}" aria-pressed="${k === at}">${t}</button>`).join("")}</div>`}
     ${done ? "" : `<h4>Abans</h4>${list(f.before)}${f.tip ? `<p class="muted">${f.tip}</p>` : ""}<h4>Durant</h4><p>${f.during}</p>`}
     <h4>Després</h4>${list(f.after)}
     <small>Consells generals. Tria coses que ja saps que et senten bé.</small></div></details>`;
 }
+
+const workoutActions = (p) => `<div class="actions">
+      ${p.sport !== "rest" ? `<button class="${p.status === "planned" || unrated(p) ? "main" : ""}" data-do="log" data-id="${esc(p.id)}">${p.status === "planned" ? "Marcar com a fet" : unrated(p) ? "Valorar" : "Canviar valoració"}</button>` : ""}
+      <button data-do="edit-workout" data-id="${esc(p.id)}">Editar</button>
+    </div>`;
 
 function workout(p) {
   const act = db.acts.find((a) => a.id === p.activity_id);
@@ -110,10 +118,30 @@ function workout(p) {
     ${p.rpe || p.feedback || p.details?.pain != null ? `<p class="real">${[p.rpe && `Esforç ${p.rpe}/10`, p.details?.pain != null && `Molèstia ${Number(p.details.pain)}/10`, p.feedback && esc(p.feedback)].filter(Boolean).join(" · ")}</p>` : ""}
     ${verdict(p, act)}
     ${food(p, act)}
-    <div class="actions">
-      ${p.sport !== "rest" ? `<button class="${p.status === "planned" || unrated(p) ? "main" : ""}" data-do="log" data-id="${esc(p.id)}">${p.status === "planned" ? "Marcar com a fet" : unrated(p) ? "Valorar" : "Canviar valoració"}</button>` : ""}
-      <button data-do="edit-workout" data-id="${esc(p.id)}">Editar</button>
-    </div>
+    ${workoutActions(p)}
+  </article>`;
+}
+
+// L'entreno a la pantalla Avui: xifres a la vista i la resta plegada.
+function todayWorkout(p) {
+  const act = db.acts.find((a) => a.id === p.activity_id), done = doneState(p), v = assess(p, act, db.races);
+  const target = (p.description ?? "").match(/(\d:\d\d)\s*[-–]\s*(\d:\d\d)\s*\/km/);
+  const facts = act
+    ? [act.distance_m > 0 && [num(act.distance_m / 1000), "km"], isRun(act) && act.avg_speed_ms > 0 ? [pace(act.avg_speed_ms).replace(" /km", ""), "per km"] : [time(act.duration_s), "durada"], act.avg_hr && [act.avg_hr, "ppm"]]
+    : [p.target_distance_km && [num(p.target_distance_km), "km"], p.target_duration_min && [time(p.target_duration_min * 60), "durada"], target && [`${target[1]}–${target[2]}`, "ritme"]];
+  const desc = p.description ? `<p class="desc">${esc(p.description)}</p>` : "";
+  const felt = [p.rpe && `Esforç ${p.rpe}`, painOf(p) != null && `Molèstia ${painOf(p)}`].filter(Boolean).join(" · ");
+  const notes = p.feedback ? `<p class="real">${esc(p.feedback)}</p>` : "";
+  const chip = p.sport === "rest" ? "" : v ? `${v.title === "Complert" ? "✓ " : ""}${v.title}` : `${done ? "✓ " : ""}${esc(STATUS[p.status])}`;
+  return `<article class="workout ${esc(p.sport)} ${p.status === "skipped" ? "skipped" : ""}">
+    <div class="row"><span class="kind">${esc(SPORTS[p.sport] ?? p.sport)}</span>${chip ? `<span class="chip ${chip.startsWith("✓") ? "good" : ""}">${chip}</span>` : ""}</div>
+    <h3>${esc(p.title)}</h3>
+    ${facts.some(Boolean) ? tiles(facts.filter(Boolean)) : ""}
+    ${done ? "" : desc}
+    ${done ? more(`val-${p.id}`, v ? "La valoració" : "Els detalls", felt || "Encara no l'has valorat", desc + notes + verdict(p, act)) : ""}
+    ${routeOf(p) ? more(`ruta-${p.id}`, "La ruta", `${num(routeOf(p).km)} km · ${num(routeOf(p).up, 0)} m+`, route(p)) : ""}
+    ${food(p, act)}
+    ${workoutActions(p)}
   </article>`;
 }
 
@@ -211,24 +239,25 @@ const views = {
     const goal = sum(db.plan.filter((p) => p.sport === "run" && p.day >= w && p.day <= addDays(w, 6)), "target_distance_km");
     const list = db.plan.filter((p) => p.day === t);
     const upcoming = db.plan.find((p) => p.day > t && p.status === "planned" && p.sport !== "rest");
-    return `<header><h1>Avui</h1><p>${longDay(t)}</p></header>
-      ${syncBar()}
-      ${next ? `<section class="race-hero"><p>${esc(next.name)}</p><strong>${countdown(daysBetween(t, next.race_date))}</strong>
-        <p>${[longDay(next.race_date), next.distance_km && `${num(next.distance_km)} km`, next.elevation_m && `${num(next.elevation_m, 0)} m+`].filter(Boolean).join(" · ")}</p>
-        ${next.goal ? `<p class="aim">Objectiu: ${esc(next.goal)}</p>` : ""}</section>`
-      : `<section class="race-hero"><p>Encara no hi ha cap cursa</p><button data-do="new-race">Afegir la primera cursa</button></section>`}
+    const seven = range(w, 7).map((d) => {
+      const x = dayData(d), p = x.plan.find((q) => q.sport !== "rest" && q.status !== "skipped"), full = p ? doneState(p) : x.extra.length > 0;
+      const k = p ? p.sport : full ? kindOf(x.extra[0]) : "";
+      return `<li class="${d === t ? "today" : ""}"><small>${date(d, { weekday: "short" }).replace(".", "")}</small><i class="k ${k && k !== "run" && k !== "strength" ? "cross" : k} ${full ? "full" : ""}">${full ? "✓" : ""}</i><b>${parse(d).getDate()}</b><span class="sr">${summary(x).map(esc).join(", ") || "lliure"}${full ? ", fet" : ""}</span></li>`;
+    }).join("");
+    const due = reviewDue(), recap = due && review(due, false);
+    return `${syncBar()}
+      ${next ? `<section class="strap"><div><strong>${esc(next.name)}</strong><small>${[date(next.race_date, { weekday: "long", day: "numeric", month: "long" }), next.distance_km && `${num(next.distance_km)} km`].filter(Boolean).join(" · ")}</small>${next.goal ? `<small>Objectiu: ${esc(next.goal)}</small>` : ""}</div><b>${countdown(daysBetween(t, next.race_date))}</b></section>`
+      : `<section class="strap"><strong>Encara no hi ha cap cursa</strong><button data-do="new-race">Afegir</button></section>`}
+      <section class="now-work"><h2 class="sr">Entreno d'avui</h2>${list.map(todayWorkout).join("") || `<p class="empty">No hi ha res planificat per avui.</p>`}</section>
       ${trafficLight()}
-      <section><h2>Entreno d'avui</h2>
-        ${list.map(workout).join("") || `<p class="empty">No hi ha res planificat per avui.</p>`}
+      ${nightIn() ? "" : bodySummary()}
+      <section><div class="row"><h2>Aquesta setmana</h2><p><b>${num(stats.km)}</b> <span class="muted">${goal ? `de ${num(goal)} km` : "km"}</span></p></div>
+        ${goal ? `<progress max="${goal}" value="${Math.min(stats.km, goal)}" aria-label="Quilòmetres de la setmana"></progress>` : ""}
+        <ul class="strip">${seven}</ul>
+        <p class="muted">${stats.n} ${stats.n === 1 ? "sortida" : "sortides"} · ${time(stats.s)} · ${num(stats.up, 0)} m+</p>
         ${upcoming ? `<p class="next">Següent: <strong>${esc(upcoming.title)}</strong>, ${longDay(upcoming.day)}</p>` : ""}
       </section>
-      <section><h2>Aquesta setmana</h2>
-        <p class="big">${num(stats.km)} <span>${goal ? `de ${num(goal)} km` : "km"}</span></p>
-        ${goal ? `<progress max="${goal}" value="${Math.min(stats.km, goal)}" aria-label="Quilòmetres de la setmana"></progress>` : ""}
-        <p class="muted">${stats.n} ${stats.n === 1 ? "sortida" : "sortides"} · ${time(stats.s)} · ${num(stats.up, 0)} m+</p>
-      </section>
-      ${reviewDue() ? review(reviewDue()) : ""}
-      ${nightIn() ? "" : bodySummary()}
+      ${recap ? `<section class="only">${more("resum", due < w ? "La setmana passada" : "Resum de la setmana", reviewLine(due), recap)}</section>` : ""}
       ${footer()}`;
   },
 
@@ -289,8 +318,15 @@ const syncedAt = () => {
   const s = db.syncedAt && new Date(db.syncedAt).toLocaleString("ca-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   return s ? `Garmin: ${s}` : "Garmin encara no s'ha sincronitzat.";
 };
-const syncBar = () => (store.demo ? "" : `<div id="sync"><p role="status">${sync.busy ? "Sincronitzant amb Garmin… Pot trigar un parell de minuts." : `${syncedAt()}${sync.note ? `<strong>${esc(sync.note)}</strong>` : ""}`}</p>
-  <button data-do="sync" ${sync.busy ? "disabled" : ""}>${sync.busy ? "Un moment…" : "Sincronitza ara"}</button></div>`);
+const syncHour = () => {
+  if (!db.syncedAt) return "Sincronitza";
+  const d = new Date(db.syncedAt);
+  return d.toLocaleString("ca-ES", iso(d) === today() ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short" });
+};
+// Capçalera d'Avui: el botó de sincronitzar i, si cal, com va.
+const syncBar = () => `<header id="sync"><div><h1>Avui</h1><p>${longDay(today())}</p></div>
+  ${store.demo ? "" : `<button data-do="sync" class="${sync.busy ? "busy" : ""}" aria-label="Sincronitza amb Garmin. ${esc(syncedAt())}" ${sync.busy ? "disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/></svg><small>${sync.busy ? "Un moment…" : syncHour()}</small></button>
+  <p role="status" class="${sync.busy || sync.note ? "msg" : ""}">${sync.busy ? "Sincronitzant amb Garmin… Pot trigar un parell de minuts." : esc(sync.note)}</p>`}</header>`;
 
 function footer() {
   if (store.demo) return "";
@@ -311,9 +347,9 @@ function trafficLight() {
   const advice = x.state === "none" ? "" : !todo && list.some(doneState) ? "L'entreno d'avui ja està fet." : dayAdvice(x.state, todo, db.races);
   return `<section class="light ${x.state}"><div class="lh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${LIGHT[x.state]}"/></svg><div><h2>${x.title}</h2><p>${x.text}</p></div></div>
     ${advice ? `<p><b>${esc(advice)}</b></p>` : ""}
-    ${checks(x.rows)}
-    <details><summary>Com ho decideix</summary><ul class="eat"><li>Cap senyal o un: endavant.</li><li>Dos senyals: afluixa.</li><li>Tres o més, o una molèstia de més de ${PAIN_LIMIT}: millor descansa.</li><li>Dormir menys de 4 h compta com dos senyals.</li></ul>
-      <p class="muted">És un consell i el pla no canvia sol. El rellotge es pot equivocar: si et trobes malament, compta més això.</p></details></section>`;
+    ${tiles(x.rows.map((r) => [r.value === "Sense dades" ? "–" : r.value.replace(" de 10", ""), r.name.replace("Pulsacions en repòs", "Repòs"), r.state === "eye" ? "bad" : ""]), "four")}
+    ${more("semafor", "Per què?", "", `${checks(x.rows)}<ul class="eat"><li>Cap senyal o un: endavant.</li><li>Dos senyals: afluixa.</li><li>Tres o més, o una molèstia de més de ${PAIN_LIMIT}: millor descansa.</li><li>Dormir menys de 4 h compta com dos senyals.</li></ul>
+      <p class="muted">És un consell i el pla no canvia sol. El rellotge es pot equivocar: si et trobes malament, compta més això.</p>`)}</section>`;
 }
 
 // Dilluns, el resum de la setmana passada; diumenge, el d'aquesta quan ja no queda res pendent o al vespre.
@@ -330,7 +366,8 @@ function weekFacts(start) {
   const nights = db.wellness.filter((w) => w.day >= start && w.day <= end), worst = top(plan, painOf);
   return { ...weekStats(start), plan, worst, pain: worst && painOf(worst), hard: top(plan, (p) => p.rpe), sleep: mean(nights, "sleep"), rhr: mean(nights, "rhr") };
 }
-function review(start) {
+const reviewLine = (start) => { const w = weekFacts(start); return [`${num(w.km)} km`, w.sleep && `${time(w.sleep)} de son`].filter(Boolean).join(" · "); };
+function review(start, card = true) {
   const w = weekFacts(start), b = weekFacts(addDays(start, -7)), n = w.plan.filter(doneState).length, all = w.plan.length;
   if (!w.n && !all) return "";
   const goal = sum(w.plan.filter((p) => p.sport === "run"), "target_distance_km");
@@ -346,12 +383,13 @@ function review(start) {
     w.hard && ["Esforç més alt", `${w.hard.rpe} de 10`, wd(w.hard)],
   ].filter(Boolean).map(([name, value, plan]) => ({ name, value, plan }));
   const from = addDays(start, 7), next = db.plan.filter((p) => p.day >= from && p.day <= addDays(from, 6) && p.sport !== "rest");
-  return `<section class="review"><h2>Resum: ${shortDay(start)} – ${shortDay(addDays(start, 6))}</h2><h3>${title}</h3>
+  const body = `<h3>${title}</h3>
     <p class="big">${num(w.km)} <span>${goal ? `de ${num(goal)} km` : "km"}</span></p>
     ${goal ? `<progress max="${goal}" value="${Math.min(w.km, goal)}" aria-label="Quilòmetres fets del pla"></progress>` : ""}
     ${checks(rows)}
     <p>${weekNotes(w, b, usual).join(" ")}</p>
-    ${from >= monday(today()) ? `<h3>Què ve ara</h3>${next.length ? `<ul class="eat">${next.map((p) => `<li>${date(p.day, { weekday: "short", day: "numeric" })}: ${esc(p.title)}</li>`).join("")}</ul>` : `<p class="muted">Encara no hi ha res planificat.</p>`}` : ""}</section>`;
+    ${from >= monday(today()) ? `<h3>Què ve ara</h3>${next.length ? `<ul class="eat">${next.map((p) => `<li>${date(p.day, { weekday: "short", day: "numeric" })}: ${esc(p.title)}</li>`).join("")}</ul>` : `<p class="muted">Encara no hi ha res planificat.</p>`}` : ""}`;
+  return card ? `<section class="review"><h2>Resum: ${shortDay(start)} – ${shortDay(addDays(start, 6))}</h2>${body}</section>` : body;
 }
 
 function bodySummary() {
@@ -603,7 +641,7 @@ const actions = {
     moment = d.m;
     localStorage.setItem("entrenos.moment", moment);
     render();
-    app.querySelector(`[data-food="${d.id}"] [data-m="${d.m}"]`).focus({ preventScroll: true });
+    app.querySelector(`[data-fold="${d.id}"] [data-m="${d.m}"]`).focus({ preventScroll: true });
   },
   log: (d) => logForm(db.plan.find((p) => p.id === d.id)),
   "edit-workout": (d) => workoutForm(db.plan.find((p) => p.id === d.id)),
@@ -619,8 +657,8 @@ app.addEventListener("click", (e) => {
 });
 // «toggle» no puja pel DOM: cal escoltar-lo en captura.
 app.addEventListener("toggle", (e) => {
-  const id = e.target.dataset?.food;
-  if (id) eating[e.target.open ? "add" : "delete"](id);
+  const id = e.target.dataset?.fold;
+  if (id) unfolded[e.target.open ? "add" : "delete"](id);
 }, true);
 app.addEventListener("keydown", (e) => {
   const el = e.target.closest(".hit");
