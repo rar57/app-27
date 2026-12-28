@@ -1,5 +1,6 @@
 import { AuthError, Demo, Remote, SyncError, addDays, daysBetween, iso, monday, parse, today } from "./data.js";
 import { MOMENTS, PAIN_LIMIT, assess, dayAdvice, foodFor, momentOf, painAdvice, painLevel, painOf, readiness, weekNotes } from "./coach.js";
+import { advance, back, drawing, sessionOf } from "./gym.js";
 
 const cfg = window.ENTRENOS_CONFIG || {};
 const store = cfg.supabaseUrl && cfg.supabaseKey ? new Remote(cfg.supabaseUrl, cfg.supabaseKey) : new Demo();
@@ -114,6 +115,8 @@ function workout(p) {
     ${goal ? `<p class="goal">${goal}</p>` : ""}
     ${p.description ? `<p class="desc">${esc(p.description)}</p>` : ""}
     ${route(p)}
+    ${gymStart(p)}
+    ${gymList(p)}
     ${real ? `<p class="real">Real: ${real}</p>` : ""}
     ${p.rpe || p.feedback || p.details?.pain != null ? `<p class="real">${[p.rpe && `Esforç ${p.rpe}/10`, p.details?.pain != null && `Molèstia ${Number(p.details.pain)}/10`, p.feedback && esc(p.feedback)].filter(Boolean).join(" · ")}</p>` : ""}
     ${verdict(p, act)}
@@ -141,9 +144,98 @@ function todayWorkout(p) {
     ${done ? "" : desc}
     ${done ? more(`val-${p.id}`, v ? "La valoració" : "Els detalls", felt || "Encara no l'has valorat", desc + notes + verdict(p, act)) : ""}
     ${routeOf(p) ? more(`ruta-${p.id}`, "La ruta", `${num(routeOf(p).km)} km · ${num(routeOf(p).up, 0)} m+`, route(p)) : ""}
+    ${gymStart(p)}
+    ${sessionOf(p) ? more(`gym-${p.id}`, "Els exercicis", gymNote(sessionOf(p)), gymList(p)) : ""}
     ${food(p, act)}
     ${p.status === "planned" || unrated(p) ? workoutActions(p, p.status === "planned") : ""}
   </article>`;
+}
+
+// ---------------------------------------------------------------- Exercicis de força
+const GYM = "entrenos.gym";
+// On s'havia quedat el pas a pas, si és d'avui i d'aquest entreno.
+function gymSaved(p) {
+  try { const x = JSON.parse(localStorage.getItem(GYM)); return x?.id === p.id && x.day === today() ? x.at : null; } catch { return null; }
+}
+const gymNote = (s) => `${s.rounds} ${s.rounds === 1 ? "ronda" : "rondes"} · ${s.items.length} ${s.items.length === 1 ? "exercici" : "exercicis"}`;
+const gymHow = (x) => `${x.how.length ? `<ul class="eat">${x.how.map((t) => `<li>${t}</li>`).join("")}</ul>` : ""}${x.care ? `<p><b>Vigila:</b> ${x.care}</p>` : ""}${x.gym ? `<p class="then"><b>Al gimnàs:</b> ${x.gym}</p>` : ""}`;
+const gymStart = (p) => (sessionOf(p) && p.status === "planned" ? `<button class="wide" data-do="gym" data-id="${esc(p.id)}">${gymSaved(p) ? "Continua el pas a pas" : "Comença pas a pas"}</button>` : "");
+function gymList(p) {
+  const s = sessionOf(p);
+  if (!s) return "";
+  return `<ul class="exs">${s.items.map((x, i) => {
+    const id = `ex-${p.id}-${i}`;
+    return `<li><details data-fold="${esc(id)}" ${unfolded.has(id) ? "open" : ""}><summary>${drawing(x.id, esc(x.name))}<span><strong>${esc(x.name)}</strong><small>${x.n ? `${x.n} ${x.unit}` : ""}</small></span><i class="chev"></i></summary><div class="how">${gymHow(x)}</div></details></li>`;
+  }).join("")}</ul>`;
+}
+// Qui té el moviment reduït activat al mòbil veu els dibuixos quiets.
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const still = (el) => { if (calm.matches) el.querySelectorAll(".fig").forEach((f) => f.pauseAnimations()); };
+
+// Pas a pas: un exercici per pantalla, amb temps i descansos. El compte va amb l'hora real: si el mòbil es bloqueja, no es perd.
+function gymGuide(p) {
+  const s = sessionOf(p);
+  let at = gymSaved(p) ?? { i: 0, r: 1, side: 0 }, tick, lock;
+  if (!s.items[at.i]) at = { i: 0, r: 1, side: 0 };
+  const awake = async () => { try { const l = await navigator.wakeLock?.request("screen"); if (dlg.open) lock = l; else l?.release(); } catch { /* Sense permís, la pantalla s'apaga com sempre. */ } };
+  const wake = () => { if (!document.hidden) awake(); };
+  const count = (secs) => {
+    const until = Date.now() + secs * 1000, el = dlg.querySelector("#left");
+    clearInterval(tick);
+    const paint = () => {
+      const n = Math.ceil((until - Date.now()) / 1000);
+      el.textContent = n > 0 ? `${n} s` : "Temps!";
+      if (n <= 0) clearInterval(tick);
+    };
+    paint();
+    tick = setInterval(paint, 250);
+  };
+  const draw = () => {
+    clearInterval(tick);
+    const x = s.items[at.i], after = at.rest ? null : advance(s, at);
+    const head = (t, sub) => `<div><h2 id="dlg-title" tabindex="-1">${t}</h2><p class="muted">${sub}</p></div>`;
+    const steps = `<div class="steps" aria-hidden="true">${s.items.map((_, k) => `<i class="${!at.rest && k <= at.i ? "on" : ""}"></i>`).join("")}</div>`;
+    const foot = `<div class="actions"><button data-g="back" ${at.i || at.side || at.r > 1 ? "" : "disabled"}>Enrere</button><button data-g="out">Surt</button></div>`;
+    dlg.innerHTML = `<div class="guide">${at.end
+      ? `${head("Fet!", gymNote(s))}<p>Ara digues com ha anat.</p><button class="main wide" data-g="log">Valorar</button><div class="actions"><button data-g="out">Més tard</button></div>`
+      : at.rest
+      ? `${head("Descansa", `Ronda ${at.r} de ${s.rounds}`)}${steps}<p class="big" id="left"></p><p class="center muted">Després: ${esc(x.name)}</p><button class="main wide" data-g="next">Ja estic a punt</button>${foot}`
+      : `${head(esc(x.name), `Ronda ${at.r} de ${s.rounds} · ${at.i + 1} de ${s.items.length}`)}${steps}${drawing(x.id, esc(x.name))}
+        <p class="big" id="left">${x.n ? `${x.n} <span>${x.unit}</span>` : ""}</p>${x.secs && x.sides ? `<p class="center goal">${at.side ? "Segon costat" : "Primer costat"}</p>` : ""}
+        ${x.secs ? `<button class="main wide" data-g="time">Engega el temps</button>` : ""}<button class="${x.secs ? "" : "main"} wide" data-g="next">Fet, següent</button>
+        <details class="more"><summary>Com es fa</summary><div>${gymHow(x)}</div></details>
+        <p class="center muted">${after.end ? "És l'últim" : after.rest ? `Després: descans de ${s.rest} s` : after.side ? "Després: l'altre costat" : `Després: ${esc(s.items[after.i].name)}`}</p>${foot}`}</div>`;
+    if (at.rest) count(s.rest);
+    still(dlg);
+    dlg.scrollTop = 0;
+    dlg.querySelector("#dlg-title").focus({ preventScroll: true });
+  };
+  const go = (next) => {
+    at = next;
+    if (at.end) localStorage.removeItem(GYM);
+    else localStorage.setItem(GYM, JSON.stringify({ id: p.id, day: today(), at }));
+    draw();
+  };
+  const click = (e) => {
+    const b = e.target.closest("[data-g]"), a = b?.dataset.g;
+    if (a === "next") go(advance(s, at));
+    if (a === "back") go(back(s, at));
+    if (a === "time") { count(s.items[at.i].secs); b.hidden = true; }
+    if (a === "out" || a === "log") dlg.close();
+    if (a === "log") logForm(db.plan.find((x) => x.id === p.id) ?? p);
+  };
+  dlg.addEventListener("click", click);
+  document.addEventListener("visibilitychange", wake);
+  dlg.addEventListener("close", () => {
+    clearInterval(tick);
+    lock?.release();
+    dlg.removeEventListener("click", click);
+    document.removeEventListener("visibilitychange", wake);
+    if (!dlg.open) render();
+  }, { once: true });
+  draw();
+  dlg.showModal();
+  awake();
 }
 
 // Ruta proposada: details.route = { name, km, up, points: [[lat, lon, altitud], …] }
@@ -482,6 +574,7 @@ function render() {
         <label>Correu<input name="email" type="email" autocomplete="username" required></label>
         <label>Contrasenya<input name="password" type="password" autocomplete="current-password" required></label>
         <p class="error" role="alert"></p><button class="main wide">Entrar</button></form>`;
+  still(app);
 }
 
 // ---------------------------------------------------------------- Formularis
@@ -644,6 +737,7 @@ const actions = {
     render();
     app.querySelector(`[data-fold="${d.id}"] [data-m="${d.m}"]`).focus({ preventScroll: true });
   },
+  gym: (d) => gymGuide(db.plan.find((p) => p.id === d.id)),
   log: (d) => logForm(db.plan.find((p) => p.id === d.id)),
   "edit-workout": (d) => workoutForm(db.plan.find((p) => p.id === d.id)),
   "new-workout": (d) => workoutForm({ day: d.day, sport: "run" }),

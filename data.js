@@ -188,17 +188,17 @@ function sample() {
     if (past(3)) run(addDays(w, 3), km * 0.3, "Sèries", "running", 158, 300, 25);
     if (past(5)) run(addDays(w, 5), km * 0.45, "Llarg", "trail_running", 145, 370, 260);
   });
-  const add = (n, sport, title, description, km, min) => {
+  const add = (n, sport, title, description, km, min, details = null) => {
     const day = addDays(mon, n);
     const act = acts.find((a) => a.start_local.startsWith(day));
     plan.push({
       id: `p${n}`, day, sport, title, description, target_distance_km: km, target_duration_min: min,
-      status: day < now ? "done" : "planned", activity_id: act?.id ?? null, rpe: day < now ? 5 : null, feedback: null, race_id: null,
+      status: day < now ? "done" : "planned", activity_id: act?.id ?? null, rpe: day < now ? 5 : null, feedback: null, race_id: null, details,
     });
   };
   for (const w of [0, 7]) {
     add(w + 1, "run", "Rodatge suau", "Ritme còmode, que puguis parlar.", 8, 45);
-    add(w + 2, "strength", "Força de cames i core", "3 rondes: esquat, gambada, pont de gluti, bessons i planxa.", null, 45);
+    add(w + 2, "strength", "Força de cames i core", "3 rondes: esquat, pont de gluti, bessons i planxa lateral.", null, 45, { rounds: 3, rest: 60, exercises: [{ id: "esquat", reps: 12 }, { id: "pont", reps: 12 }, { id: "bessons", reps: 15 }, { id: "planxa", secs: 20, sides: true }] });
     add(w + 3, "run", "Sèries 6 × 1000 m", "15 min d'escalfament. 6 × 1000 m forts amb 2 min suaus. 10 min per tornar a la calma.", 11, 60);
     add(w + 5, "run", "Llarg amb desnivell", "Suau tota l'estona. A les pujades fortes, camina.", 15, 100);
     add(w + 6, "rest", "Descans", null, null, null);

@@ -1,7 +1,7 @@
 // Primer la xarxa i, sense cobertura, la còpia desada. Només els fitxers de l'app:
 // les dades de Supabase no es desen mai aquí.
-const CACHE = "entrenos-v7";
-const FILES = ["./", "app.css", "app.js", "data.js", "coach.js", "config.js", "manifest.webmanifest", "icon-180.png", "icon-192.png"];
+const CACHE = "entrenos-v8";
+const FILES = ["./", "app.css", "app.js", "data.js", "coach.js", "gym.js", "config.js", "manifest.webmanifest", "icon-180.png", "icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
