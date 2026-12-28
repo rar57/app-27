@@ -1,5 +1,8 @@
 // Valoració d'un entreno fet i consells de menjar. Regles fixes: cap servei extern.
 
+// Molèstia de 0 a 10: per sobre de PAIN_LIMIT cal afluixar; a partir de PAIN_STOP, parar i anar al fisioterapeuta.
+export const PAIN_LIMIT = 5, PAIN_STOP = 8;
+
 export const MOMENTS = { mati: "Matí", mig: "Mig matí", tarda: "Tarda" };
 export const momentOf = (hour) => (hour < 10 ? "mati" : hour < 14 ? "mig" : "tarda");
 
@@ -78,17 +81,19 @@ export function assess(p, act, races = []) {
     if (eye) notes.push("Per ser un dia suau, has passat molta estona amb les pulsacions altes.");
   }
 
-  const pain = painOf(p.feedback);
-  if (pain > 3) notes.push(`Has apuntat una molèstia de ${pain} sobre 10. No facis la sessió següent sense parlar-ne i, si es repeteix, consulta un professional.`);
+  const pain = painOf(p);
+  add("Molèstia", pain == null ? "Sense apuntar" : `${pain} de 10`, pain == null ? "Toca «Valorar» per posar-la" : `Fins a ${PAIN_LIMIT}, cap problema`, pain == null ? "none" : pain > PAIN_LIMIT ? "eye" : "ok", false);
+  if (pain > PAIN_LIMIT) notes.push(`Has apuntat una molèstia de ${pain} sobre 10. ${pain >= PAIN_STOP ? "No corris fins que baixi i consulta un fisioterapeuta o un metge." : "Si l'endemà encara hi és, no facis la sessió següent."}`);
 
   const gaps = rows.filter((r) => r.gap).length;
   const title = ratio < 0.6 || gaps > 1 ? "Diferent del pla" : gaps ? "Complert, amb un matís" : "Complert";
-  return { title, rows, notes, pain };
+  return { title, rows, notes };
 }
 
-// Molèstia de 0 a 10 escrita a les sensacions: «molèstia 2», «dolor 4/10»…
-export function painOf(text) {
-  const s = String(text ?? "");
+// Molèstia de 0 a 10: la dels botons o, als entrenos d'abans, l'escrita a les sensacions («molèstia 2», «dolor 4/10»…).
+export function painOf(p) {
+  if (p.details?.pain != null) return Number(p.details.pain);
+  const s = String(p.feedback ?? "");
   const m = s.match(/(\d{1,2})\s*(?:\/|sobre)\s*10\b/) ?? s.match(/(?:mol[èe]sti\p{L}*|dolor|mal)[^\d.;\n]{0,20}(\d{1,2})(?![\d:.,]|\s*(?:km|min))/iu);
   return m && Number(m[1]) <= 10 ? Number(m[1]) : null;
 }
@@ -134,4 +139,57 @@ const FOOD = {
 export function foodFor(p, moment, races = []) {
   const { why, during, tip, ...by } = FOOD[kindOfWorkout(p, races)];
   return { why, during, tip, ...by[moment] };
+}
+
+// ---------------------------------------------------------------- Molèstia i semàfor
+
+export const painAdvice = (n) => (n == null ? "0 és res; 10, el pitjor dolor."
+  : n === 0 ? "Cap molèstia. Segueix el pla."
+  : n <= 3 ? "Lleu. Segueix el pla i torna-la a apuntar al pròxim entreno."
+  : n <= PAIN_LIMIT ? "Moderada. Segueix el pla, però afluixa si va a més o si l'endemà encara hi és."
+  : n < PAIN_STOP ? "Compte. Si l'endemà encara hi és, no facis la sessió següent."
+  : "Para. No corris fins que baixi i consulta un fisioterapeuta o un metge.");
+
+const hm = (s) => { const m = Math.round(s / 60); return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`; };
+// night = dades de Garmin d'avui; low = mínim normal de VFC; rest = mitjana de pulsacions en repòs dels 28 dies d'abans.
+export function readiness({ night = {}, low, rest, pain }) {
+  const rows = [], why = [];
+  let points = 0;
+  const add = (name, value, note, bad, text, n = 1) => {
+    if (bad) { points += n; why.push(text); }
+    rows.push({ name, value, plan: note, state: value === "Sense dades" ? "blank" : bad ? "eye" : "ok" });
+  };
+  const { sleep, hrv, rhr } = night;
+  add("Son", sleep ? hm(sleep) : "Sense dades", "Mínim: 5 h 30", sleep && sleep < 5.5 * 3600, "has dormit poc", sleep < 4 * 3600 ? 2 : 1);
+  add("VFC", hrv ? String(hrv) : "Sense dades", low ? `Normal: a partir de ${low}` : "", hrv && low && hrv < low * 0.9, "la VFC és baixa");
+  add("Pulsacions en repòs", rhr ? String(rhr) : "Sense dades", rest ? `La teva mitjana: ${Math.round(rest)}` : "", rhr && rest && rhr >= rest + 4, "les pulsacions en repòs són altes");
+  const hurts = pain != null && pain > PAIN_LIMIT;
+  add("Molèstia", pain == null ? "Sense dades" : `${pain} de 10`, pain == null ? "Apunta-la quan valoris l'entreno" : `Fins a ${PAIN_LIMIT}, cap problema`, hurts, "la molèstia passa del límit", 3);
+  if (!sleep && !hrv && !hurts) return { state: "none", title: "Encara no ho sé", text: "Falten les dades d'aquesta nit. Sincronitza el rellotge i torna-ho a mirar.", rows };
+  const state = points >= 3 ? "stop" : points === 2 ? "slow" : "go";
+  const list = why.length > 1 ? `${why.slice(0, -1).join(", ")} i ${why.at(-1)}` : why[0];
+  const text = !why.length ? "No hi ha cap senyal d'alerta." : `${list[0].toUpperCase()}${list.slice(1)}.${state === "go" ? " Un sol senyal no és motiu per parar." : ""}`;
+  return { state, title: { go: "Endavant", slow: "Afluixa", stop: "Millor descansa" }[state], text, rows };
+}
+
+// Què fer amb l'entreno d'avui segons el semàfor.
+export function dayAdvice(state, p, races = []) {
+  if (!p) return "Avui no tens cap entreno pendent.";
+  const kind = kindOfWorkout(p, races);
+  if (state === "go") return `Fes l'entreno previst: ${p.title}.`;
+  if (kind === "race") return "Avui tens cursa. Surt-hi sense objectiu de temps i, si et trobes malament, no la facis.";
+  if (state === "stop") return `Deixa «${p.title}» per a un altre dia.`;
+  return kind === "easy" || kind === "strength" ? `Si fas «${p.title}», que sigui curt i molt suau.` : `Avui no és dia de «${p.title}». Fes-lo suau o passa'l a un altre dia.`;
+}
+
+// ---------------------------------------------------------------- Resum de la setmana
+// now i before: { km, sleep, rhr, pain }; usual = mitjana de km de les 4 setmanes d'abans.
+export function weekNotes(now, before, usual) {
+  const out = [];
+  if (now.pain > PAIN_LIMIT) out.push(`La molèstia ha arribat a ${now.pain}. ${now.pain >= PAIN_STOP ? "No corris fins que baixi i consulta un fisioterapeuta o un metge." : "Baixa la càrrega abans de tornar a fer sèries."}`);
+  else if (now.pain != null && before.pain != null && now.pain > before.pain) out.push(`La molèstia ha pujat de ${before.pain} a ${now.pain}. Vigila-la aquesta setmana que ve.`);
+  if (usual >= 5 && now.km > usual * 1.3) out.push(`Has fet un ${Math.round((now.km / usual - 1) * 100)} % més de km que la mitjana de les quatre setmanes d'abans. No pugis més la setmana que ve.`);
+  if (now.sleep && before.sleep && now.sleep < before.sleep - 1800) out.push(`Has dormit ${Math.round((before.sleep - now.sleep) / 60)} minuts menys cada nit que la setmana d'abans.`);
+  if (now.rhr && before.rhr && now.rhr >= before.rhr + 3) out.push("Les pulsacions en repòs han pujat: que els dies suaus ho siguin de veritat.");
+  return out.length ? out : ["Cap senyal d'alerta. Segueix el pla."];
 }
