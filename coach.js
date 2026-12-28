@@ -77,7 +77,6 @@ export function assess(p, act, races = []) {
     add("Pulsacions", `${act.avg_hr} de mitjana`, high === null ? "" : `${high} % del temps a les zones 4 i 5`, eye ? "eye" : "ok", false);
     if (eye) notes.push("Per ser un dia suau, has passat molta estona amb les pulsacions altes.");
   }
-  if (kind === "hard") notes.push("Garmin encara no ens passa cada sèrie per separat. Els ritmes, mira'ls al rellotge.");
 
   const pain = painOf(p.feedback);
   if (pain > 3) notes.push(`Has apuntat una molèstia de ${pain} sobre 10. No facis la sessió següent sense parlar-ne i, si es repeteix, consulta un professional.`);
