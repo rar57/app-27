@@ -194,12 +194,16 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .lh { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 14px; align-items: center; }
 .lh h2 { font-size: 26px; line-height: 1.15; }
 .lh svg { width: 52px; height: 52px; padding: 12px; border-radius: 50%; background: var(--light); fill: none; stroke: var(--card); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.light.go { --light: var(--go); } .light.slow { --light: var(--slow); } .light.stop { --light: var(--danger); } .light.none { --light: var(--soft); }
+.go { --light: var(--go); } .slow { --light: var(--slow); } .stop { --light: var(--danger); } .light.none { --light: var(--soft); }
+.hit path.go, .hit path.slow, .hit path.stop { fill: var(--light); opacity: .55; }
+.hit.on path, .hit:hover path { opacity: 1 !important; }
+.tone { width: 10px; height: 10px; border-radius: 50%; background: var(--light); }
 .limit { stroke: var(--soft); stroke-dasharray: 4 4; pointer-events: none; }
 .ten { border: 0; padding: 0; min-width: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .ten legend { font-size: 15px; font-weight: 600; padding: 0 0 4px; }
 .ten label { display: block; position: relative; }
 .ten input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; opacity: 0; cursor: pointer; }
 .ten span { display: grid; place-items: center; min-height: 46px; border: 1px solid var(--base); border-radius: 10px; font-size: 18px; }
-.ten input:checked + span { background: var(--track); border-color: var(--track); color: var(--on-track); }
+.ten span { border-color: var(--light); }
+.ten input:checked + span { background: var(--light); color: var(--card); font-weight: 700; }
 .ten input:focus-visible + span { outline: 3px solid var(--track); outline-offset: 2px; }

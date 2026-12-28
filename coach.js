@@ -143,6 +143,8 @@ export function foodFor(p, moment, races = []) {
 
 // ---------------------------------------------------------------- Molèstia i semàfor
 
+// Colors del semàfor: verd fins a 3, groc fins al límit i vermell per sobre.
+export const painLevel = (n) => (n > PAIN_LIMIT ? "stop" : n > 3 ? "slow" : "go");
 export const painAdvice = (n) => (n == null ? "0 és res; 10, el pitjor dolor."
   : n === 0 ? "Cap molèstia. Segueix el pla."
   : n <= 3 ? "Lleu. Segueix el pla i torna-la a apuntar al pròxim entreno."

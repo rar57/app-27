@@ -1,5 +1,5 @@
 import { AuthError, Demo, Remote, SyncError, addDays, daysBetween, iso, monday, parse, today } from "./data.js";
-import { MOMENTS, PAIN_LIMIT, assess, dayAdvice, foodFor, momentOf, painAdvice, painOf, readiness, weekNotes } from "./coach.js";
+import { MOMENTS, PAIN_LIMIT, assess, dayAdvice, foodFor, momentOf, painAdvice, painLevel, painOf, readiness, weekNotes } from "./coach.js";
 
 const cfg = window.ENTRENOS_CONFIG || {};
 const store = cfg.supabaseUrl && cfg.supabaseKey ? new Remote(cfg.supabaseUrl, cfg.supabaseKey) : new Demo();
@@ -378,8 +378,8 @@ const figures = {
     const weeks = lastWeeks().map((w) => ({ ...w, pain: weekFacts(w.start).pain })), w = weeks[picked.pain];
     return `<p class="big">${w.pain ?? "Sense dades"} ${w.pain != null ? "<span>de 10</span>" : ""}</p>
       <p class="muted" aria-live="polite">La més alta de la setmana del ${shortDay(w.start)}, amb ${num(w.km)} km.</p>
-      ${bars("pain", "Molèstia més alta de cada setmana", weeks.map((x) => ({ v: x.pain ?? 0, day: x.start, label: `Setmana del ${shortDay(x.start)}: ${x.pain != null ? `${x.pain} de 10` : "sense dades"}` })), 10, 4, PAIN_LIMIT)}
-      <small>La ratlla és el ${PAIN_LIMIT}: per sobre, cal afluixar.</small>`;
+      ${bars("pain", "Molèstia més alta de cada setmana", weeks.map((x) => ({ v: x.pain ?? 0, tone: painLevel(x.pain ?? 0), day: x.start, label: `Setmana del ${shortDay(x.start)}: ${x.pain != null ? `${x.pain} de 10` : "sense dades"}` })), 10, 4, PAIN_LIMIT)}
+      <p class="key"><span><i class="tone go"></i>Fins a 3</span><span><i class="tone slow"></i>4 i ${PAIN_LIMIT}</span><span><i class="tone stop"></i>Més de ${PAIN_LIMIT}: afluixa</span></p>`;
   },
   sleep() {
     const nights = lastDays(NIGHTS), n = nights[picked.sleep], avg = mean(nights, "sleep");
@@ -428,7 +428,7 @@ function bars(id, title, items, unit, every, limit) {
   };
   return `<svg viewBox="0 0 ${W} ${H}" role="group" aria-label="${title}">
     ${axis([0, top / 2, top], y, L, W)}
-    ${items.map((x, i) => hit(id, i, L + i * step, step, H - B, x.label, x.v > 0 ? `<path d="${bar(L + i * step + 4, x.v)}"/>` : "")).join("")}
+    ${items.map((x, i) => hit(id, i, L + i * step, step, H - B, x.label, x.v > 0 ? `<path class="${x.tone ?? ""}" d="${bar(L + i * step + 4, x.v)}"/>` : "")).join("")}
     ${limit ? `<line class="limit" x1="${L}" x2="${W}" y1="${y(limit)}" y2="${y(limit)}"/>` : ""}
     ${items.map((x, i) => ((n - 1 - i) % every === 0 ? dayLabel(x.day, L + i * step, step, H, i === n - 1) : "")).join("")}
   </svg>`;
@@ -505,7 +505,7 @@ function logForm(p) {
     `<p class="muted">${esc(p.title)}${act ? `. Garmin: ${esc(act.name || act.type)}, ${time(act.duration_s)}` : ""}</p>` +
     select("Resultat", "status", { done: "Fet", modified: "Fet amb canvis", skipped: "No l'he fet" }, p.status) +
     field("Esforç, d'1 (molt fàcil) a 10 (màxim)", "rpe", p.rpe, `type="number" min="1" max="10" step="1" inputmode="numeric"`) +
-    `<fieldset class="ten"><legend>Molèstia, de 0 a 10</legend>${Array.from({ length: 11 }, (_, i) => `<label><input type="radio" name="pain" value="${i}" ${i === pain ? "checked" : ""}><span>${i}</span></label>`).join("")}</fieldset>
+    `<fieldset class="ten"><legend>Molèstia, de 0 a 10</legend>${Array.from({ length: 11 }, (_, i) => `<label class="${painLevel(i)}"><input type="radio" name="pain" value="${i}" ${i === pain ? "checked" : ""}><span>${i}</span></label>`).join("")}</fieldset>
     <p class="muted" id="pain-say" aria-live="polite">${painAdvice(pain)}</p>` +
     area("Com t'has trobat?", "feedback", p.feedback),
     ({ pain: n, ...v }) => store.save("planned_workouts", {
