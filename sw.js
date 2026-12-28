@@ -1,10 +1,10 @@
 // Primer la xarxa i, sense cobertura, la còpia desada. Només els fitxers de l'app:
 // les dades de Supabase no es desen mai aquí.
-const CACHE = "entrenos-v2";
+const CACHE = "entrenos-v3";
 const FILES = ["./", "app.css", "app.js", "data.js", "coach.js", "config.js", "manifest.webmanifest", "icon-180.png", "icon-192.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(
@@ -16,7 +16,8 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    // «no-cache»: GitHub Pages deixa desar els fitxers 10 minuts i les versions noves tardarien a sortir.
+    fetch(e.request.url, { cache: "no-cache" })
       .then((r) => {
         if (r.ok) {
           const copy = r.clone();
